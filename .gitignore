@@ -1,0 +1,4 @@
+back_ups/
+configs guardadas/
+__pycache__/
+*.pyc
