@@ -31,7 +31,7 @@ import webui      # noqa: E402
 
 # datos inventados: las capturas no muestran el equipo ni los juegos de nadie
 webui.installed_appids = lambda appids: set()
-diagnostics.is_dual_x3d = lambda *_: False
+opt.is_applied = lambda func: None          # ni lo que tiene activado
 
 SHOTS = {
     "inicio": "",

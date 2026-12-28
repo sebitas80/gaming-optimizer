@@ -40,8 +40,8 @@ Pide permisos de administrador al arrancar. Si falta `pywebview`, ofrece instala
 
 ## Qué incluye
 
-- **24 módulos** agrupados en Rendimiento, Gráficos, Red, Sistema y Limpieza. Los que borran archivos están marcados y no se pueden deshacer.
-- **Recomendado:** 4 módulos, todos reversibles (en un Ryzen X3D de dos CCD se omiten los dos que le restan rendimiento).
+- **56 módulos** en Rendimiento, Gráficos, Energía, Red, Sistema, Comodidad, Privacidad, Limpieza y Mantenimiento, con buscador. Cada uno indica si tu PC ya lo tiene activo. Los que borran archivos están marcados y no se pueden deshacer.
+- **Recomendado:** solo 4, documentados, reversibles, sin quitar funciones ni gastar más energía: Modo de juego, juegos en ventana optimizados, sin grabación en segundo plano y gráfica potente para tus juegos. Cuánto mejoren depende de tu PC: compruébalo con *Medir FPS*.
 - **59 juegos**, con buscador y filtros. Cada perfil es temporal: prioridad de CPU, plan de energía propio y ajustes específicos.
 - **Configs guardadas:** guarda tu selección y repítela.
 
@@ -99,6 +99,7 @@ Los back ups de registro de la v1.0 siguen funcionando: consérvalos en `back_up
 
 - `optimizer.py`: módulos, back ups y restauración.
 - `games.py`: catálogo de juegos. Agregar uno es una línea.
+- `tweaks.py`: módulos adicionales, declarados como datos.
 - `diagnostics.py`, `benchmark.py`, `apps.py`: diagnóstico, medición e instalador.
 - `webui.py` y `ui/`: interfaz.
 
