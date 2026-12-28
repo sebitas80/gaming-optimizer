@@ -32,6 +32,7 @@ import webui      # noqa: E402
 # datos inventados: las capturas no muestran el equipo ni los juegos de nadie
 webui.installed_appids = lambda appids: set()
 opt.is_applied = lambda func: None          # ni lo que tiene activado
+opt.is_available = lambda func: True        # ni su hardware
 
 SHOTS = {
     "inicio": "",

@@ -40,7 +40,8 @@ Pide permisos de administrador al arrancar. Si falta `pywebview`, ofrece instala
 
 ## Qué incluye
 
-- **56 módulos** en Rendimiento, Gráficos, Energía, Red, Sistema, Comodidad, Privacidad, Limpieza y Mantenimiento, con buscador. Cada uno indica si tu PC ya lo tiene activo. Los que borran archivos están marcados y no se pueden deshacer.
+- **99 módulos** en Rendimiento, NVIDIA, Gráficos, Procesador, Energía, Red, Sistema, Segundo plano, Comodidad, Privacidad, Limpieza y Mantenimiento, con buscador. Indican si tu PC ya los tiene activos o si no aplican a tu equipo.
+- **Presets «Input lag» y «FPS»:** activan los ajustes de ese objetivo que aplican a tu PC, dejando fuera los que borran, quitan funciones o no tienen pruebas.
 - **Recomendado:** solo 4, documentados, reversibles, sin quitar funciones ni gastar más energía: Modo de juego, juegos en ventana optimizados, sin grabación en segundo plano y gráfica potente para tus juegos. Cuánto mejoren depende de tu PC: compruébalo con *Medir FPS*.
 - **59 juegos**, con buscador y filtros. Cada perfil es temporal: prioridad de CPU, plan de energía propio y ajustes específicos.
 - **Configs guardadas:** guarda tu selección y repítela.
@@ -50,6 +51,14 @@ Pide permisos de administrador al arrancar. Si falta `pywebview`, ofrece instala
 Las portadas se descargan de Steam y Microsoft Store la primera vez y quedan en `covers/`; no se envía ningún dato tuyo. Para usar una propia, copia `covers/<id>.jpg`.
 
 Si un juego está instalado en Steam, el perfil detecta su ejecutable real. Para los demás usa los nombres del catálogo, y no todos están comprobados.
+
+### NVIDIA y tarjeta de red
+
+Los módulos de NVIDIA usan la API oficial del driver ([NVAPI](https://github.com/NVIDIA/nvapi)) y cambian el perfil global del Panel de control; se guardan en el back up como todo lo demás. Los de red solo tocan las opciones que tu adaptador ya ofrece.
+
+### Ojo con estos
+
+No entran en ningún preset automático que no sea el suyo y hay que activarlos a mano: **Sin integridad de memoria ni VBS** (reduce la seguridad; [Microsoft lo explica](https://support.microsoft.com/article/a255f612-2949-4373-a566-ff6f3f474613)), **Sin reposo del procesador** (mucho calor) y los que desactivan impresión, Bluetooth o servicios de Xbox.
 
 ### Medir FPS
 
@@ -99,7 +108,8 @@ Los back ups de registro de la v1.0 siguen funcionando: consérvalos en `back_up
 
 - `optimizer.py`: módulos, back ups y restauración.
 - `games.py`: catálogo de juegos. Agregar uno es una línea.
-- `tweaks.py`: módulos adicionales, declarados como datos.
+- `tweaks.py` y `tweaks_perf.py`: módulos adicionales, declarados como datos.
+- `nvidia.py`: ajustes del driver de NVIDIA.
 - `diagnostics.py`, `benchmark.py`, `apps.py`: diagnóstico, medición e instalador.
 - `webui.py` y `ui/`: interfaz.
 
