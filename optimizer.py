@@ -28,7 +28,7 @@ from tweaks import TWEAKS, with_setting
 import nvidia
 import tweaks_perf  # noqa: F401  (agrega sus modulos a TWEAKS)
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 # -- rutas ---------------------------------------------------------------------
 BASE_DIR    = Path(__file__).resolve().parent

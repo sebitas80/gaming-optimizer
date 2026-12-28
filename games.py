@@ -18,6 +18,8 @@ import urllib.request
 import winreg
 from pathlib import Path
 
+from games_more import MORE_GAMES
+
 COVERS_DIR = Path(__file__).resolve().parent / "covers"
 
 FLAGS = ("hags", "pstates", "memory", "workers", "nagle", "mouse", "usb", "cpperf")
@@ -48,6 +50,14 @@ _RACING = "hags usb"
 
 SHOOTER, COMPETITIVE, RACING = "Shooters", "Competitivos", "Carreras"
 SPORTS, ADVENTURE, SURVIVAL = "Deportes", "Aventura y RPG", "Supervivencia"
+
+# ajustes de los juegos de games_more.py, segun su categoria
+_BY_CATEGORY = {
+    SHOOTER: _ONLINE, COMPETITIVE: _ONLINE, "MMO": _ONLINE, RACING: _RACING,
+    SPORTS: "hags usb nagle", "Lucha": "hags usb nagle", ADVENTURE: _SINGLE,
+    "Terror": _SINGLE, "Indie": _SINGLE, SURVIVAL: "hags nagle",
+    "Estrategia": "hags memory", "Simulación": "hags memory",
+}
 
 GAMES_CATALOG: list[dict] = [
     # -- shooters ---------------------------------------------------------------
@@ -183,6 +193,11 @@ GAMES_CATALOG: list[dict] = [
           "hags memory nagle", steam=221100),
     _game("7d2d", "7 Days to Die", SURVIVAL, ["7DaysToDie.exe", "7DaysToDie_EAC.exe"],
           "hags memory workers", steam=251570),
+]
+
+GAMES_CATALOG += [
+    _game(ident, name, category, exes, _BY_CATEGORY[category], steam=appid, new=new)
+    for ident, name, category, exes, appid, new in MORE_GAMES
 ]
 
 

@@ -317,7 +317,7 @@ async function tick() {
 
 function viewHome() {
   const recommended = state.modules.filter((m) => m.recommended);
-  const fresh = state.games.filter((g) => g.new || g.id === "fivem");
+  const fresh = state.games.filter((g) => g.new || g.id === "fivem").slice(0, 12);
   const count = state.backups.length;
   const stat = (color, ico, title, text) =>
     el("div.stat.glass", null, el("span.badge." + color, null, icon(ico)),
@@ -467,7 +467,8 @@ function viewGames() {
     const found = state.games.filter((g) =>
       (filter === "Todos" || (filter === "Nuevos" ? g.new
         : filter === "Instalados" ? g.installed : g.category === filter)) &&
-      g.name.toLowerCase().includes(text));
+      g.name.toLowerCase().includes(text))
+      .sort((a, b) => b.installed - a.installed || a.name.localeCompare(b.name));
     grid.replaceChildren(...(found.length ? found.map(gameCard)
       : [el("p.empty", null, "No hay juegos con ese nombre.")]));
   }

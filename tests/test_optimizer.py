@@ -304,6 +304,14 @@ class Games(Base):
 
 
 class Catalog(Base):
+    def test_games_are_not_repeated_nor_match_other_programs(self):
+        appids = [g["steam"] for g in opt.GAMES_CATALOG if g["steam"]]
+        self.assertEqual(len(appids), len(set(appids)))
+        generic = {"game.exe", "launcher.exe", "start.exe", "setup.exe", "startup.exe", "client.exe",
+                   "java.exe", "javaw.exe", "cmd.exe", "python.exe", "explorer.exe"}
+        for game in opt.GAMES_CATALOG:
+            self.assertFalse(generic & {e.lower() for e in game["exes"]}, game["name"])
+
     def test_every_game_is_complete(self):
         ids = [g["id"] for g in opt.GAMES_CATALOG]
         self.assertEqual(len(ids), len(set(ids)))

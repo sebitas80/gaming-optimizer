@@ -1,6 +1,6 @@
 # Gaming Optimizer
 
-Optimizador de Windows para juegos: interfaz de cristal, back up antes de cada cambio, módulos de sistema y **59 perfiles temporales por juego** con su portada.
+Optimizador de Windows para juegos: interfaz de cristal, back up antes de cada cambio, módulos de sistema y **347 perfiles temporales por juego** con su portada.
 
 ![Inicio](docs/img/inicio.png)
 
@@ -43,7 +43,7 @@ Pide permisos de administrador al arrancar. Si falta `pywebview`, ofrece instala
 - **99 módulos** en Rendimiento, NVIDIA, Gráficos, Procesador, Energía, Red, Sistema, Segundo plano, Comodidad, Privacidad, Limpieza y Mantenimiento, con buscador. Indican si tu PC ya los tiene activos o si no aplican a tu equipo.
 - **Presets «Input lag» y «FPS»:** activan los ajustes de ese objetivo que aplican a tu PC, dejando fuera los que borran, quitan funciones o no tienen pruebas.
 - **Recomendado:** solo 4, documentados, reversibles, sin quitar funciones ni gastar más energía: Modo de juego, juegos en ventana optimizados, sin grabación en segundo plano y gráfica potente para tus juegos. Cuánto mejoren depende de tu PC: compruébalo con *Medir FPS*.
-- **59 juegos**, con buscador y filtros. Cada perfil es temporal: prioridad de CPU, plan de energía propio y ajustes específicos.
+- **347 juegos** en 12 categorías, con buscador; los que tienes instalados salen primero. Cada perfil es temporal: prioridad de CPU, plan de energía propio y ajustes específicos.
 - **Configs guardadas:** guarda tu selección y repítela.
 
 ### Portadas y ejecutables
@@ -107,7 +107,7 @@ Los back ups de registro de la v1.0 siguen funcionando: consérvalos en `back_up
 ## Para colaborar
 
 - `optimizer.py`: módulos, back ups y restauración.
-- `games.py`: catálogo de juegos. Agregar uno es una línea.
+- `games.py` y `games_more.py`: catálogo de juegos. Agregar uno es una línea.
 - `tweaks.py` y `tweaks_perf.py`: módulos adicionales, declarados como datos.
 - `nvidia.py`: ajustes del driver de NVIDIA.
 - `diagnostics.py`, `benchmark.py`, `apps.py`: diagnóstico, medición e instalador.

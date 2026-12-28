@@ -102,9 +102,13 @@ def sample_state(folder: Path) -> dict:
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    everything = opt.GAMES_CATALOG
+    fresh = [g for g in everything if g["new"] or g["id"] == "fivem"][:12]
+    first = sorted(everything, key=lambda g: g["name"].lower())[:30]
+    shown = list({g["id"]: g for g in [*fresh, *first, *(g for g in everything if g["id"] == "fh6")]
+                  }.values())
     with ThreadPoolExecutor(8) as pool:
-        covers = dict(zip((g["id"] for g in opt.GAMES_CATALOG),
-                          pool.map(games.cover_data_uri, opt.GAMES_CATALOG)))
+        covers = dict(zip((g["id"] for g in shown), pool.map(games.cover_data_uri, shown)))
     missing = [k for k, v in covers.items() if not v]
     if missing:
         print("sin portada:", ", ".join(missing))
