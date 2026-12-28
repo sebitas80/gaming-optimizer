@@ -24,8 +24,14 @@ sys.path.insert(0, str(ROOT))
 spec = importlib.util.spec_from_file_location("optimizer", ROOT / "optimizer.py")
 opt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(opt)
+import apps       # noqa: E402
+import diagnostics  # noqa: E402
 import games      # noqa: E402
 import webui      # noqa: E402
+
+# datos inventados: las capturas no muestran el equipo ni los juegos de nadie
+webui.installed_appids = lambda appids: set()
+diagnostics.is_dual_x3d = lambda *_: False
 
 SHOTS = {
     "inicio": "",
@@ -33,6 +39,37 @@ SHOTS = {
     "juegos": "go('games');",
     "perfil": "go('games'); openGame(state.games.find(g => g.id === 'fh6'));",
     "backups": "go('backups');",
+    "diagnostico": "go('diagnose');",
+    "medir": "go('measure');",
+    "instalar": "go('apps');",
+}
+
+CHECK = diagnostics._check
+SAMPLE = {
+    "diagnose": {
+        "cpu": "Procesador de ejemplo", "gpu": "Gráfica de ejemplo", "ok": 5, "total": 7,
+        "checks": [
+            CHECK("display1", "warn", "La pantalla 1 va por debajo de sus Hz",
+                  "Está en 60 Hz y admite 165 Hz a 2560×1440.", ("open", "display"), "Cambiar Hz"),
+            CHECK("ram", "warn", "La memoria parece ir a su velocidad base",
+                  "32 GB DDR5 en 2 módulo(s) a 4800 MT/s. Si tu kit es más rápido, activa "
+                  "XMP o EXPO en la BIOS."),
+            CHECK("gamemode", "ok", "Modo de juego", "Activado."),
+            CHECK("driver", "ok", "Driver de vídeo al día", "Instalado hace poco."),
+            CHECK("power", "ok", "Plan de energía", "Sin limitaciones conocidas."),
+            CHECK("disk", "ok", "Espacio en disco", "412 GB libres en C:\\"),
+            CHECK("startup", "ok", "Programas de inicio", "5 programas arrancan con Windows."),
+        ]},
+    "live": {"cpu": 23, "ram": 46, "ram_gb": 14.7, "disk": 58, "gpu": {"load": 37, "temp": 54}},
+    "apps": {"winget": True,
+             "apps": [{"id": i, "name": n, "group": g, "desc": d} for i, n, g, d in apps.APPS]},
+    "running_apps": [{"exe": "cs2.exe", "title": "Counter-Strike 2", "game": True}],
+    "measurements": [
+        {"id": "2", "date": "2026-01-12 21:30", "exe": "cs2.exe", "profile": "Counter-Strike 2",
+         "fps": 318.4, "low1": 196.2, "low01": 141.0},
+        {"id": "1", "date": "2026-01-12 21:05", "exe": "cs2.exe", "profile": "",
+         "fps": 301.7, "low1": 171.5, "low01": 118.3},
+    ],
 }
 
 
@@ -73,7 +110,7 @@ def main():
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
-        data = {"state": sample_state(tmp), "covers": covers}
+        data = {"state": sample_state(tmp), "covers": covers, **SAMPLE}
         for name in ("style.css", "app.js"):
             shutil.copy(ROOT / "ui" / name, tmp / name)
         html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
@@ -82,7 +119,8 @@ def main():
 
         for name, action in SHOTS.items():
             demo = ('<script src="data.js"></script>\n<script>window.pywebview = {api: {'
-                    "state: async () => DEMO.state, cover: async (id) => DEMO.covers[id]}};"
+                    "state: async () => DEMO.state, cover: async (id) => DEMO.covers[id],"
+                    + ",".join(f"{k}: async () => DEMO.{k}" for k in SAMPLE) + "}};"
                     "</script>\n")
             run = ("<script>addEventListener('load', async () => {"
                    "window.dispatchEvent(new Event('pywebviewready'));"

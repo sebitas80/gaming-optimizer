@@ -4,6 +4,13 @@ Optimizador de Windows para juegos: interfaz de cristal, back up antes de cada c
 
 ![Inicio](docs/img/inicio.png)
 
+## Lo principal
+
+- **Diagnóstico:** busca problemas reales (pantalla a menos Hz de los que admite, memoria sin XMP/EXPO, Modo de juego apagado, driver antiguo, disco lleno…). No cambia nada solo.
+- **Medir FPS:** FPS medios y *1 % low* antes y después, para saber si un ajuste sirvió.
+- **Honestidad:** cada ajuste dice si está *Documentado*, depende *Según el PC* o está *Sin pruebas*. "Recomendado" no incluye nada sin pruebas.
+- **Instalar:** launchers, drivers y utilidades desde winget.
+
 > **Aviso.** Cambia el registro, servicios y planes de energía de Windows como administrador. No hay mediciones de rendimiento que respalden los tweaks: varios solo ayudan en ciertos equipos. Úsalo bajo tu responsabilidad.
 
 ## Capturas
@@ -11,10 +18,14 @@ Optimizador de Windows para juegos: interfaz de cristal, back up antes de cada c
 | Juegos | Perfil de un juego |
 |---|---|
 | ![Juegos](docs/img/juegos.png) | ![Perfil de un juego](docs/img/perfil.png) |
-| **Optimizar** | **Back ups** |
-| ![Optimizar](docs/img/optimizar.png) | ![Back ups](docs/img/backups.png) |
+| **Diagnóstico** | **Medir FPS** |
+| ![Diagnóstico](docs/img/diagnostico.png) | ![Medir FPS](docs/img/medir.png) |
+| **Optimizar** | **Instalar** |
+| ![Optimizar](docs/img/optimizar.png) | ![Instalar](docs/img/instalar.png) |
+| **Back ups** | |
+| ![Back ups](docs/img/backups.png) | |
 
-Los back ups que se ven son de ejemplo. Las portadas pertenecen a sus editores.
+Los datos de las capturas son de ejemplo. Las portadas pertenecen a sus editores.
 
 ## Requisitos y uso
 
@@ -29,8 +40,8 @@ Pide permisos de administrador al arrancar. Si falta `pywebview`, ofrece instala
 
 ## Qué incluye
 
-- **22 módulos** agrupados en Rendimiento, Gráficos, Red, Sistema y Limpieza. Los que borran archivos están marcados y no se pueden deshacer.
-- **Recomendado:** 4 módulos, todos reversibles.
+- **24 módulos** agrupados en Rendimiento, Gráficos, Red, Sistema y Limpieza. Los que borran archivos están marcados y no se pueden deshacer.
+- **Recomendado:** 4 módulos, todos reversibles (en un Ryzen X3D de dos CCD se omiten los dos que le restan rendimiento).
 - **59 juegos**, con buscador y filtros. Cada perfil es temporal: prioridad de CPU, plan de energía propio y ajustes específicos.
 - **Configs guardadas:** guarda tu selección y repítela.
 
@@ -39,6 +50,14 @@ Pide permisos de administrador al arrancar. Si falta `pywebview`, ofrece instala
 Las portadas se descargan de Steam y Microsoft Store la primera vez y quedan en `covers/`; no se envía ningún dato tuyo. Para usar una propia, copia `covers/<id>.jpg`.
 
 Si un juego está instalado en Steam, el perfil detecta su ejecutable real. Para los demás usa los nombres del catálogo, y no todos están comprobados.
+
+### Medir FPS
+
+Usa [PresentMon](https://github.com/GameTechDev/PresentMon) de Intel. Se descarga de su publicación oficial la primera vez, en `herramientas/`, y se comprueba su SHA-256 antes de cada uso. No se inyecta en el juego. Las mediciones quedan en `mediciones.json`.
+
+### Inspiración
+
+Ideas tomadas de [Pulse Optimizer](https://github.com/PulseOptimizer-app/PulseOptimizer), [Warden](https://github.com/wardenpc/warden), [GameShift](https://github.com/lhceist41/GameShift) y Pulse Center de [PulseHard](https://pulsehard.com/). El código es propio.
 
 ## Back up y restauración
 
@@ -80,6 +99,7 @@ Los back ups de registro de la v1.0 siguen funcionando: consérvalos en `back_up
 
 - `optimizer.py`: módulos, back ups y restauración.
 - `games.py`: catálogo de juegos. Agregar uno es una línea.
+- `diagnostics.py`, `benchmark.py`, `apps.py`: diagnóstico, medición e instalador.
 - `webui.py` y `ui/`: interfaz.
 
 Las pruebas usan un Windows simulado, así que no cambian nada en tu equipo:
