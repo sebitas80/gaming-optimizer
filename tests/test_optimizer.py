@@ -68,14 +68,39 @@ class FakeRegistry(types.ModuleType):
                        for h, p in self.data if h == hive and p.startswith(path + "\\")})
 
     def QueryInfoKey(self, key):
-        return (len(self._children(key)), 0, 0)
+        return (len(self._children(key)), len(self.data.get(key, {})), 0)
+
+    def EnumValue(self, key, i):
+        name, (value, typ) = list(self.data[key].items())[i]
+        return name, value, typ
 
     def EnumKey(self, key, i):
         return self._children(key)[i]
 
 
+class FakeNvidia(types.ModuleType):
+    """Panel de NVIDIA en memoria: las pruebas nunca tocan el driver."""
+
+    def __init__(self):
+        super().__init__("nvidia")
+        self.settings: dict = {}
+
+    def available(self):
+        return True
+
+    def get(self, ident):
+        return self.settings.get(ident)
+
+    def put(self, ident, value):
+        if value is None:
+            self.settings.pop(ident, None)
+        else:
+            self.settings[ident] = value
+
+
 REG = FakeRegistry()
 sys.modules["winreg"] = REG
+NV = sys.modules["nvidia"] = FakeNvidia()
 spec = importlib.util.spec_from_file_location("optimizer", SCRIPT)
 opt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(opt)
@@ -85,6 +110,7 @@ import apps       # noqa: E402
 import benchmark  # noqa: E402
 import diagnostics  # noqa: E402
 import tweaks     # noqa: E402
+import tweaks_perf  # noqa: E402
 
 BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
 REAL_CLEAR_FOLDER = opt.clear_folder
@@ -107,6 +133,9 @@ class FakeSystem:
                 return 0, f"GUID: {self.active}"
             if action == "list":
                 return 0, "\n".join(self.schemes)
+            if action == "setacvalueindex":
+                REG.put("HKLM", "\\".join((tweaks_perf.SCHEMES, *rest[1:4])), "ACSettingIndex",
+                        int(rest[4]))
             if action == "duplicatescheme":
                 self.schemes.add(rest[2])
             elif action == "setactive":
@@ -115,6 +144,9 @@ class FakeSystem:
                 self.active = rest[1]
             elif action == "delete":
                 self.schemes.discard(rest[1])
+                prefix = f"{tweaks_perf.SCHEMES}\\{rest[1]}\\".lower()
+                for key in [k for k in REG.data if k[1].startswith(prefix)]:
+                    del REG.data[key]
             return 0, ""
         if cmd == "sc":
             action, name = rest[0], rest[1]
@@ -163,6 +195,12 @@ class Base(unittest.TestCase):
         REG.put("HKLM", opt.SERVICES_KEY + r"\WSearch", "Start", 2)
         REG.put("HKLM", opt.SERVICES_KEY + r"\WSearch", "DelayedAutostart", 1)
         REG.put("HKLM", opt.SERVICES_KEY + r"\DiagTrack", "Start", 2)
+        for name in ("WerSvc", "PcaSvc", "MapsBroker", "lfsvc", "Spooler", "XblAuthManager",
+                     "XblGameSave", "XboxNetApiSvc", "bthserv"):
+            REG.put("HKLM", opt.SERVICES_KEY + "\\" + name, "Start", 3)
+        NV.settings.clear()
+        self.addCleanup(setattr, opt, "purge_standby_list", opt.purge_standby_list)
+        opt.purge_standby_list = lambda log: log("OK  memoria (simulada)")
         self.logs = []
 
     def state(self):
@@ -361,7 +399,15 @@ class NewTweaks(Base):
     def setUp(self):
         super().setUp()
         nic = tweaks.NET_CLASS + r"\0001"
-        REG.put("HKLM", nic, "*EEE", "1", REG.REG_SZ)
+        for name in ("*EEE", "*InterruptModeration", "*FlowControl", "*LsoV2IPv4", "*RscIPv4",
+                     "EnableGreenEthernet"):
+            REG.put("HKLM", nic, name, "1", REG.REG_SZ)
+        REG.put("HKLM", nic, "*RSS", "0", REG.REG_SZ)
+        gpu = tweaks_perf.PCI + r"\VEN_10DE\1"
+        REG.put("HKLM", gpu, "ClassGUID", tweaks_perf.GPU_GUID, REG.REG_SZ)
+        run = tweaks.CURRENT + r"\Run"
+        for name in ("Steam", "Discord", "OneDrive"):
+            REG.put("HKCU", run, name, name + ".exe", REG.REG_SZ)
         original = tweaks.installed_game_paths
         tweaks.installed_game_paths = lambda: [r"D:\juego\game.exe"]
         self.addCleanup(setattr, tweaks, "installed_game_paths", original)
@@ -382,13 +428,27 @@ class NewTweaks(Base):
                 self.assertEqual(opt.restore_items(opt.payload_items(backup), lambda _: None), 0)
                 self.assertEqual({k: v for k, v in REG.values().items() if k in before}, before)
 
+    def test_nvidia_settings_apply_and_are_undone(self):
+        chosen = [(f, label) for label, f in opt.OPTIMIZATIONS if hasattr(f, "nvidia")]
+        NV.settings[0x1057EB71] = 5                       # algo que ya tenia el usuario
+        self.assertEqual(opt.run_tasks(chosen, "nvidia", lambda _: None), 0)
+        self.assertTrue(all(opt.is_applied(f) for f, _ in chosen))
+        self.assertEqual(opt.restore_items(opt.original_items(), lambda _: None), 0)
+        self.assertEqual(NV.settings, {0x1057EB71: 5})
+
+    def test_modules_with_nothing_to_change_are_unavailable(self):
+        functions = dict(opt.OPTIMIZATIONS)
+        self.assertTrue(opt.is_available(functions["No startup for game launchers"]))
+        REG.data.pop(("HKCU", (tweaks.CURRENT + r"\Run").lower()))
+        self.assertFalse(opt.is_available(functions["No startup for game launchers"]))
+
     def test_power_module_is_undone(self):
         func, before = dict(opt.OPTIMIZATIONS)["Keep USB, PCIe and disk awake"], opt.active_scheme()
         self.assertEqual(opt.run_tasks([(func, "x")], "x", lambda _: None), 0)
         self.assertTrue(opt.is_applied(func))
         opt.restore_items(opt.original_items(), lambda _: None)
         self.assertEqual(opt.active_scheme(), before)
-        self.assertNotIn(tweaks.OWN_DEVICES_SCHEME, self.sys.schemes)
+        self.assertFalse([s for s in self.sys.schemes if s.startswith(tweaks_perf.OWN_PREFIX)])
 
     def test_cleanups_only_empty_their_own_folders(self):
         emptied = []
