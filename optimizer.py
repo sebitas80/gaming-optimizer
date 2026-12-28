@@ -1350,7 +1350,7 @@ GAMES_CATALOG: list[dict] = [
         "irq8": False, "cpperf": False,
         "cache": [r"%LOCALAPPDATA%\NVIDIA\DXCache",
                   r"%LOCALAPPDATA%\NVIDIA\GLCache",
-                  r"%LOCALAPPDATA%\CD Projekt Red\Cyberpunk 2077"],
+                  r"%LOCALAPPDATA%\CD Projekt Red\Cyberpunk 2077\cache"],
     },
     {
         "id": "f1", "name": "F1 23/24", "emoji": "🏁",
