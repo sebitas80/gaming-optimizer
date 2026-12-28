@@ -30,6 +30,7 @@ let state = null;
 let view = "home";
 let selected = new Set();
 let filter = "Todos";
+let moduleQuery = "";
 let query = "";
 const covers = new Map();           // id -> Promise<dataURI|null>
 
@@ -385,6 +386,7 @@ function viewOptimize() {
   const row = (m) => el("label.row", null,
     el("div.info", null,
       el("strong", null, m.title,
+        m.applied ? el("span.tag.on", null, "✓ Ya activo") : null,
         m.recommended ? el("span.tag.rec", null, "Recomendado") : null,
         m.evidence ? el("span.tag." + m.evidence, null,
           { doc: "Documentado", pc: "Según el PC", no: "Sin pruebas" }[m.evidence]) : null,
@@ -393,12 +395,37 @@ function viewOptimize() {
     el("input.switch", { type: "checkbox", value: m.label, checked: selected.has(m.label),
       onchange: (e) => {
         e.target.checked ? selected.add(m.label) : selected.delete(m.label);
+        if (e.target.checked && m.conflicts && selected.delete(m.conflicts)) {
+          document.querySelectorAll(".switch").forEach((s) => (s.checked = selected.has(s.value)));
+        }
         refresh();
       } }));
 
+  const sections = state.groups.map((group) => {
+    const modules = state.modules.filter((m) => m.group === group);
+    const rows = modules.map(row);
+    const box = el("section", null, el("h2.section", null, group), el("div.group.glass", null, rows));
+    return { box, modules, rows };
+  });
+  const nothing = el("p.empty", { hidden: true }, "Ningún módulo coincide.");
+  function search() {
+    const text = moduleQuery.trim().toLowerCase();
+    for (const { box, modules, rows } of sections) {
+      modules.forEach((m, i) => (rows[i].hidden =
+        !`${m.title} ${m.desc} ${m.group}`.toLowerCase().includes(text)));
+      box.hidden = rows.every((r) => r.hidden);
+    }
+    nothing.hidden = sections.some((s) => !s.box.hidden);
+  }
+  const finder = el("label.search", null, icon("search"),
+    el("input", { type: "search", placeholder: "Buscar módulo", value: moduleQuery,
+      "aria-label": "Buscar módulo",
+      oninput: (e) => { moduleQuery = e.target.value; search(); } }));
+  search();
+
   const nodes = [
     head("Optimizar", "Elige qué cambiar. Lo que borra archivos no se puede deshacer."),
-    el("div.toolbar", null, segmented),
+    el("div.toolbar", null, segmented, finder),
     state.configs.length ? el("div.chips", { style: "margin-top:12px" }, state.configs.map((c) =>
       el("span.chip", null,
         el("button", { type: "button", onclick: () => {
@@ -411,10 +438,8 @@ function viewOptimize() {
             await api().delete_config(c.name);
             await reload();
           }, true) }, "×")))) : null,
-    state.groups.map((group) => [
-      el("h2.section", null, group),
-      el("div.group.glass", null, state.modules.filter((m) => m.group === group).map(row)),
-    ]),
+    sections.map((s) => s.box),
+    nothing,
     el("div.dock.glass", null, el("span.count", null, count, " seleccionados"), save, run),
   ];
   refresh();

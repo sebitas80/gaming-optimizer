@@ -23,8 +23,9 @@ from xml.sax.saxutils import escape
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from games import GAMES_CATALOG, installed_exes
+from tweaks import TWEAKS, with_setting
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 # -- rutas ---------------------------------------------------------------------
 BASE_DIR    = Path(__file__).resolve().parent
@@ -483,9 +484,13 @@ def module(title: str, values, services: tuple = (), after: str = ""):
         log(f"-- {title} --")
         for name in services:
             disable_service(name, log)
+        failed = 0
         for entry in values():
-            _, msg = set_reg(*entry)
+            ok, msg = set_reg(*entry)
             log(msg)
+            failed += not ok
+        if failed:
+            raise RuntimeError(f"{failed} valores no se pudieron cambiar")
         if after:
             log(after)
     apply.values = values
@@ -762,12 +767,6 @@ opt_game_mode = module(
     lambda: [(HKCU, r"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1)])
 
 
-def with_setting(current: str, name: str, value: int) -> str:
-    """Cambia una entrada de una cadena "a=1;b=2;" sin tocar las demas."""
-    parts = [p for p in current.split(";") if p and p.split("=")[0] != name]
-    return ";".join([*parts, f"{name}={value}"]) + ";"
-
-
 def _windowed_values():
     if sys.getwindowsversion().build < 22621:          # solo Windows 11 22H2 o posterior
         return []
@@ -829,15 +828,74 @@ IRREVERSIBLE: set[str] = {
     "Delete Log Files (rutas seguras)",
 }
 
-# Solo lo que documenta Microsoft o el fabricante, o quita una carga conocida
-RECOMMENDED: set[str] = {
-    GAME_MODE,
-    WINDOWED,
-    "Disable Game Bar / Game DVR",
-    "Ultimate Performance power plan",
-}
-# En un Ryzen X3D de dos CCD estos dos le quitan rendimiento
-NOT_FOR_DUAL_X3D = {"Disable Game Bar / Game DVR", "Ultimate Performance power plan"}
+# Solo lo documentado que no quita funciones ni gasta mas energia
+RECOMMENDED: set[str] = {GAME_MODE, WINDOWED}
+
+
+class _Program:
+    """Acceso a las funciones de este archivo desde tweaks.py."""
+
+    def __getattr__(self, name):
+        return globals()[name]
+
+
+def _tweak_module(spec: dict):
+    def values():
+        found = spec["values"]() if callable(spec["values"]) else spec["values"] or []
+        return [(HIVE_KEYS[hive], path, name, value,
+                 winreg.REG_SZ if isinstance(value, str) else winreg.REG_DWORD)
+                for hive, path, name, value in found]
+
+    def extra(log):
+        if spec["run"]:
+            spec["run"](_Program(), log)
+
+    if spec["values"] is None:
+        def apply(log):
+            log(f"-- {spec['title']} --")
+            for name in spec["services"]:
+                disable_service(name, log)
+            extra(log)
+        apply.values, apply.services = values, spec["services"]
+    else:
+        write = module(spec["title"], values, spec["services"], spec["after"])
+
+        def apply(log):
+            write(log)
+            if not values():
+                log("    No hay nada que cambiar en este equipo")
+            extra(log)
+        apply.values, apply.services = values, spec["services"]
+    if spec["applied"]:
+        apply.applied = lambda: spec["applied"](_Program())
+    return apply
+
+
+for _spec in TWEAKS:
+    OPTIMIZATIONS.append((_spec["key"], _tweak_module(_spec)))
+    if _spec["irreversible"]:
+        IRREVERSIBLE.add(_spec["key"])
+    if _spec["recommended"]:
+        RECOMMENDED.add(_spec["key"])
+
+
+def is_applied(func) -> bool | None:
+    """True si el PC ya tiene lo que este modulo pondria; None si no se puede saber."""
+    try:
+        if hasattr(func, "applied"):
+            return bool(func.applied())
+        values = getattr(func, "values", list)()
+        services = getattr(func, "services", ())
+        if not values and not services:
+            return None
+        for hive, path, name, value, *_ in values:
+            if read_reg(hive, path, name)[0] != value:
+                return False
+        return all(read_reg(HKLM, fr"{SERVICES_KEY}\{s}", "Start")[0] == 4 for s in services)
+    except FileNotFoundError:
+        return False
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def snapshot_full_system() -> dict:

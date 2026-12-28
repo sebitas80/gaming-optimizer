@@ -207,6 +207,38 @@ def steam_libraries() -> list[Path]:
     return found or [root]
 
 
+def _epic_game_paths() -> list[str]:
+    folder = Path(os.environ.get("ProgramData", r"C:\ProgramData"),
+                  "Epic", "EpicGamesLauncher", "Data", "Manifests")
+    out = []
+    for item in folder.glob("*.item"):
+        try:
+            data = json.loads(item.read_text(encoding="utf-8", errors="replace"))
+            exe = Path(data["InstallLocation"], data["LaunchExecutable"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if exe.suffix.lower() == ".exe" and exe.is_file():
+            out.append(str(exe))
+    return out
+
+
+def installed_game_paths() -> list[str]:
+    """Rutas de los ejecutables de todos los juegos de Steam y Epic instalados."""
+    found = []
+    for library in steam_libraries():
+        for manifest in (library / "steamapps").glob("appmanifest_*.acf"):
+            try:
+                text = manifest.read_text(encoding="utf-8", errors="replace")
+                folder = re.search(r'"installdir"\s+"([^"]+)"', text).group(1)
+                exes = [(p.stat().st_size, str(p))
+                        for p in (library / "steamapps" / "common" / folder).rglob("*.exe")
+                        if not _NOT_THE_GAME.search(p.name)]
+            except (OSError, AttributeError):
+                continue
+            found += [p for size, p in sorted(exes, reverse=True)[:2] if size > 8_000_000]
+    return list(dict.fromkeys([*found, *_epic_game_paths()]))
+
+
 def installed_appids(appids) -> set[int]:
     """Cuales de estos juegos de Steam estan instalados."""
     libraries = steam_libraries()

@@ -16,6 +16,7 @@ import apps
 import benchmark
 import diagnostics
 from games import cover_data_uri, installed_appids
+from tweaks import TWEAKS
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 TITLE = "Gaming Optimizer"
@@ -71,7 +72,8 @@ MODULE_INFO = {
     "Delete Log Files (rutas seguras)": ("Limpieza", "Archivos .log",
         "Solo en carpetas del sistema y temporales."),
 }
-GROUPS = ["Rendimiento", "Gráficos", "Red", "Sistema", "Limpieza"]
+GROUPS = ["Rendimiento", "Gráficos", "Energía", "Red", "Sistema", "Comodidad",
+          "Privacidad", "Limpieza", "Mantenimiento"]
 
 # Cuanto respaldo tiene cada ajuste de velocidad: "doc" lo documenta Microsoft,
 # "pc" solo ayuda en algunos equipos, "no" no tiene mediciones. Lo demas (limpieza
@@ -96,6 +98,16 @@ EVIDENCE = {
 }
 # Arreglos para un problema concreto: "Completo" no los activa
 FIXES = {"Disable HAGS (para GPUs antiguas)", "Disable Multi-Plane Overlay (MPO)"}
+
+for _t in TWEAKS:
+    MODULE_INFO[_t["key"]] = (_t["group"], _t["title"], _t["desc"])
+    if _t["evidence"]:
+        EVIDENCE[_t["key"]] = _t["evidence"]
+    if _t["manual"]:
+        FIXES.add(_t["key"])
+# marcar uno desmarca el otro
+CONFLICTS = {"Enable HAGS": "Disable HAGS (para GPUs antiguas)",
+             "Disable HAGS (para GPUs antiguas)": "Enable HAGS"}
 
 # lo unico que la interfaz puede pedir que se abra
 TARGETS = {
@@ -147,18 +159,16 @@ class Api:
     # -- lectura ----------------------------------------------------------------
     def state(self) -> dict:
         core = self._core
-        labels = [label for label, _ in core.OPTIMIZATIONS]
-        recommended = set(core.RECOMMENDED)
-        if diagnostics.is_dual_x3d():
-            recommended -= core.NOT_FOR_DUAL_X3D
         installed = self._safe(
             lambda: installed_appids(g["steam"] for g in core.GAMES_CATALOG), set())
         modules = []
-        for label in labels:
+        for label, func in core.OPTIMIZATIONS:
             group, title, desc = MODULE_INFO.get(label, ("Sistema", label, ""))
             modules.append({
                 "label": label, "group": group, "title": title, "desc": desc,
-                "recommended": label in recommended,
+                "recommended": label in core.RECOMMENDED,
+                "applied": core.is_applied(func) is True,
+                "conflicts": CONFLICTS.get(label, ""),
                 "evidence": EVIDENCE.get(label, ""),
                 "fix": label in FIXES,
                 "irreversible": label in core.IRREVERSIBLE,
