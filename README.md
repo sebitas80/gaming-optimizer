@@ -4,6 +4,18 @@ Optimizador de Windows para juegos, con interfaz gráfica, back up antes de cada
 
 > **Aviso.** Cambia el registro, servicios y planes de energía de Windows como administrador. No hay mediciones de rendimiento que respalden los tweaks: varios solo ayudan en ciertos equipos. Úsalo bajo tu responsabilidad.
 
+![Menú principal](docs/img/menu.png)
+
+## Capturas
+
+| Modos de optimización | Selección de módulos |
+|---|---|
+| ![Modos de optimización](docs/img/optimizar.png) | ![Selección de módulos](docs/img/modulos.png) |
+| **Perfil por juego** | **Back up y restauración** |
+| ![Perfil por juego](docs/img/juegos.png) | ![Back up y restauración](docs/img/backup.png) |
+
+Los back ups que se ven son de ejemplo.
+
 ## Requisitos y uso
 
 Windows 10 u 11 y Python 3.9 o superior.
@@ -63,6 +75,14 @@ Usan un Windows simulado, así que no cambian nada en tu equipo.
 
 ```
 python -B -m unittest discover -s tests
+```
+
+## Actualizar las capturas
+
+Si cambias la interfaz, regenéralas (requiere Pillow; no ejecuta ningún módulo):
+
+```
+python -B tools/screenshots.py
 ```
 
 ## Licencia
