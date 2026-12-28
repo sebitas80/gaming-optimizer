@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import types
 import unittest
 import xml.dom.minidom
@@ -77,6 +78,8 @@ sys.modules["winreg"] = REG
 spec = importlib.util.spec_from_file_location("optimizer", SCRIPT)
 opt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(opt)
+import games      # noqa: E402  (el programa ya agrego la carpeta al path)
+import webui      # noqa: E402
 
 BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
 REAL_CLEAR_FOLDER = opt.clear_folder
@@ -137,8 +140,10 @@ class Base(unittest.TestCase):
             GAME_SESSION_FILE=root / "game_session.json", RESTORE_LOG=root / "restore.log",
             run=self.sys.run, boot_time=lambda: self.boot,
             clear_folder=lambda *a, **k: (0, 0), apply_mouse_settings=lambda: None,
-            subprocess=None,
+            subprocess=None, installed_exes=lambda appid: [],
+            CONFIGS_DIR=root / "configs",
         )
+        (root / "configs").mkdir()
         for name, value in patches.items():
             self.addCleanup(setattr, opt, name, getattr(opt, name))
             setattr(opt, name, value)
@@ -252,6 +257,66 @@ class Games(Base):
         for game in opt.GAMES_CATALOG:
             for path in game["cache"]:
                 self.assertIn(path.rsplit("\\", 1)[-1].lower(), allowed, game["name"])
+
+
+class Catalog(Base):
+    def test_every_game_is_complete(self):
+        ids = [g["id"] for g in opt.GAMES_CATALOG]
+        self.assertEqual(len(ids), len(set(ids)))
+        for game in opt.GAMES_CATALOG:
+            self.assertTrue(game["steam"] or game["store"], game["name"])
+
+    def test_fivem_processes_get_priority(self):
+        exes = opt.game_exes(self.game("fivem"))
+        self.assertIn("FiveM_GTAProcess.exe", exes)
+        self.assertIn("GTA5.exe", exes)
+
+    def test_installed_steam_game_adds_its_executable(self):
+        root = Path(self.tmp.name)
+        folder = root / "steamapps" / "common" / "Gears"
+        folder.mkdir(parents=True)
+        (root / "steamapps" / "libraryfolders.vdf").write_text(
+            '"0" { "path" "%s" }' % str(root).replace("\\", "\\\\"), encoding="utf-8")
+        (root / "steamapps" / "appmanifest_3010850.acf").write_text(
+            '"installdir" "Gears"', encoding="utf-8")
+        for name, size in (("Gears-Win64.exe", 9_000_000), ("CrashReporter.exe", 9_000_000),
+                           ("small.exe", 100)):
+            with open(folder / name, "wb") as f:
+                f.truncate(size)
+        REG.put("HKCU", r"Software\Valve\Steam", "SteamPath", str(root), REG.REG_SZ)
+        self.assertEqual(games.installed_exes(3010850), ["Gears-Win64.exe"])
+
+    def test_covers_must_be_images(self):
+        self.assertEqual(games._image_type(b"\xff\xd8\xff..."), "jpeg")
+        self.assertIsNone(games._image_type(b"<html>"))
+
+
+class Interface(Base):
+    def test_state_describes_every_module_and_game(self):
+        state = webui.Api(opt).state()
+        json.dumps(state)
+        self.assertEqual({label for label, _ in opt.OPTIMIZATIONS}, set(webui.MODULE_INFO))
+        self.assertEqual(len(state["games"]), len(opt.GAMES_CATALOG))
+        self.assertLessEqual({m["group"] for m in state["modules"]}, set(state["groups"]))
+
+    def test_running_modules_reports_and_backs_up(self):
+        api = webui.Api(opt)
+        self.assertTrue(api.run_modules(["Desactivar nada", "Disable Power Throttling"]))
+        for _ in range(500):
+            job = api.poll(0)
+            if not job["busy"]:
+                break
+            time.sleep(0.01)
+        self.assertTrue(job["result"]["ok"], job["lines"])
+        self.assertTrue(opt.BASELINE_FILE.exists())
+        self.assertEqual(len(api.state()["backups"]), 1)
+
+    def test_config_names_cannot_escape_the_folder(self):
+        api = webui.Api(opt)
+        self.assertTrue(api.save_config("..\\..\\evil", ["Disable Power Throttling"]))
+        self.assertEqual([p.name for p in opt.CONFIGS_DIR.iterdir()], ["evil.json"])
+        self.assertFalse(api.delete_config("..\\original"))
+        self.assertTrue(api.delete_config("evil"))
 
 
 class Misc(Base):
