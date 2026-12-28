@@ -80,6 +80,9 @@ opt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(opt)
 import games      # noqa: E402  (el programa ya agrego la carpeta al path)
 import webui      # noqa: E402
+import apps       # noqa: E402
+import benchmark  # noqa: E402
+import diagnostics  # noqa: E402
 
 BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
 REAL_CLEAR_FOLDER = opt.clear_folder
@@ -317,6 +320,91 @@ class Interface(Base):
         self.assertEqual([p.name for p in opt.CONFIGS_DIR.iterdir()], ["evil.json"])
         self.assertFalse(api.delete_config("..\\original"))
         self.assertTrue(api.delete_config("evil"))
+
+
+class Recommendations(Base):
+    DX = opt.DX_PREFS_KEY
+
+    def test_windowed_setting_keeps_the_other_entries(self):
+        self.assertEqual(opt.with_setting("VRROptimizeEnable=0;SwapEffectUpgradeEnable=0;",
+                                          "SwapEffectUpgradeEnable", 1),
+                         "VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;")
+        self.assertEqual(opt.with_setting("", "SwapEffectUpgradeEnable", 1),
+                         "SwapEffectUpgradeEnable=1;")
+
+    @unittest.skipUnless(sys.platform == "win32", "version de Windows")
+    def test_windowed_module_is_reversible(self):
+        if sys.getwindowsversion().build < 22621:
+            self.skipTest("necesita Windows 11 22H2")
+        REG.put("HKCU", self.DX, opt.DX_PREFS_NAME, "VRROptimizeEnable=0;", REG.REG_SZ)
+        before = REG.values()
+        opt.run_tasks([(opt.opt_windowed_games, opt.WINDOWED)], opt.WINDOWED, lambda _: None)
+        self.assertEqual(REG.data[("HKCU", self.DX.lower())][opt.DX_PREFS_NAME.lower()][0],
+                         "VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;")
+        opt.restore_items(opt.original_items(), lambda _: None)
+        self.assertEqual({k: v for k, v in REG.values().items() if k in before}, before)
+
+    def test_recommended_avoids_tweaks_that_hurt_dual_x3d(self):
+        self.assertTrue(diagnostics.is_dual_x3d("AMD Ryzen 9 7950X3D 16-Core Processor"))
+        self.assertFalse(diagnostics.is_dual_x3d("AMD Ryzen 7 9800X3D 8-Core Processor"))
+        original = diagnostics.is_dual_x3d
+        diagnostics.is_dual_x3d = lambda *_: True
+        self.addCleanup(setattr, diagnostics, "is_dual_x3d", original)
+        chosen = {m["label"] for m in webui.Api(opt).state()["modules"] if m["recommended"]}
+        self.assertEqual(chosen, opt.RECOMMENDED - opt.NOT_FOR_DUAL_X3D)
+
+    def test_recommended_has_nothing_without_evidence(self):
+        self.assertFalse([l for l in opt.RECOMMENDED if webui.EVIDENCE.get(l) == "no"])
+
+
+class Diagnosis(unittest.TestCase):
+    def test_memory_at_base_speed_is_flagged(self):
+        stick = {"speed": 4800, "type": 34, "bytes": 16 * 2**30}
+        self.assertEqual(diagnostics.memory_check([stick])["level"], "warn")
+        self.assertEqual(diagnostics.memory_check([{**stick, "speed": 6000}])["level"], "ok")
+        self.assertIsNone(diagnostics.memory_check([]))
+
+    def test_old_driver_and_disabled_hags_are_flagged(self):
+        from datetime import date
+        gpu = {"name": "NVIDIA GeForce RTX 4070", "date": "2025-01-01"}
+        found = diagnostics.gpu_checks([gpu], 1, date(2026, 1, 1))
+        self.assertEqual([(c["id"], c["level"]) for c in found],
+                         [("driver", "warn"), ("hags", "warn")])
+
+
+    def test_gpu_reading_accepts_decimals(self):
+        self.assertEqual(diagnostics.parse_gpu("3, 45.59\n"), {"load": 3, "temp": 46})
+
+
+class Measuring(unittest.TestCase):
+    def test_average_and_lows(self):
+        result = benchmark.summarize([10.0] * 99 + [50.0])
+        self.assertEqual((result["fps"], result["low1"]), (96.2, 20.0))
+
+    def test_reads_presentmon_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.csv"
+            path.write_text("Application,MsBetweenPresents\ng.exe,16.6\ng.exe,NA\ng.exe,8\n",
+                            encoding="utf-8")
+            self.assertEqual(benchmark.parse_csv(path), [16.6, 8.0])
+
+    def test_only_a_plain_exe_name_is_accepted(self):
+        for bad in ("..\\x.exe", "cmd /c x", "C:\\a\\b.exe"):
+            with self.assertRaises(ValueError):
+                benchmark.command(bad, 30, Path("o.csv"))
+
+    def test_an_altered_tool_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "PresentMon.exe"
+            path.write_bytes(b"otra cosa")
+            self.assertFalse(benchmark.verified(path))
+
+    def test_only_listed_programs_are_installed_or_opened(self):
+        with self.assertRaises(ValueError):
+            apps.install("Otro.Programa", lambda _: None)
+        api = webui.Api(opt)
+        self.assertFalse(api.install_app("Otro.Programa"))
+        self.assertFalse(api.open_target("C:\\Windows\\System32\\cmd.exe"))
 
 
 class Misc(Base):
