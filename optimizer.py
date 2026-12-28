@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import ctypes, sys, os, re, subprocess, shutil, winreg, json, time
+from ctypes import wintypes
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from datetime import datetime
@@ -24,8 +25,10 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from games import GAMES_CATALOG, installed_exes
 from tweaks import TWEAKS, with_setting
+import nvidia
+import tweaks_perf  # noqa: F401  (agrega sus modulos a TWEAKS)
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 # -- rutas ---------------------------------------------------------------------
 BASE_DIR    = Path(__file__).resolve().parent
@@ -301,14 +304,27 @@ def _service_item(name: str) -> dict:
     return item
 
 
-def disable_service(name: str, log):
+def service_exists(name: str) -> bool:
+    try:
+        read_reg(HKLM, fr"{SERVICES_KEY}\{name}", "Start")
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def disable_service(name: str, log) -> bool:
+    if not service_exists(name):
+        log(f"    Este Windows no tiene el servicio {name} (skip)")
+        return True
     try:
         record(item_key("service", name), lambda: _service_item(name))
         run_checked(["sc", "config", name, "start=", "disabled"])
         run(["sc", "stop", name])
         log(f"OK  Servicio {name} desactivado")
+        return True
     except Exception as e:
         log(f"ERR servicio {name}: {e}")
+        return False
 
 
 def _restore_service(item: dict):
@@ -357,7 +373,44 @@ def _restore_power(item: dict):
         run(["powercfg", "-delete", created])
 
 
-_RESTORERS = {"reg": _restore_reg, "service": _restore_service, "power": _restore_power}
+# -- memoria ---------------------------------------------------------------------
+class _Privilege(ctypes.Structure):
+    _fields_ = [("count", wintypes.DWORD), ("luid", ctypes.c_int64), ("flags", wintypes.DWORD)]
+    _pack_ = 4
+
+
+def purge_standby_list(log):
+    """Vacia la lista de memoria en espera (lo que hace RAMMap de Microsoft)."""
+    advapi, kernel = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.HANDLE)]
+    token = wintypes.HANDLE()
+    advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x28, ctypes.byref(token))
+    luid = ctypes.c_int64()
+    advapi.LookupPrivilegeValueW(None, "SeProfileSingleProcessPrivilege", ctypes.byref(luid))
+    privilege = _Privilege(1, luid.value, 2)
+    advapi.AdjustTokenPrivileges(token, False, ctypes.byref(privilege), 0, None, None)
+    command = ctypes.c_int(4)                            # MemoryPurgeStandbyList
+    status = ctypes.windll.ntdll.NtSetSystemInformation(80, ctypes.byref(command), 4)
+    kernel.CloseHandle(token)
+    if status:
+        raise RuntimeError(f"Windows no permitio vaciar la memoria (0x{status & 0xFFFFFFFF:08X})")
+    log("OK  Memoria en espera vaciada")
+
+
+# -- panel de NVIDIA -------------------------------------------------------------
+def _nvidia_item(ident: int) -> dict:
+    return {"kind": "nvidia", "id": ident, "value": nvidia.get(ident)}
+
+
+def set_nvidia(ident: int, value: int):
+    record(item_key("nvidia", str(ident)), lambda: _nvidia_item(ident))
+    nvidia.put(ident, value)
+
+
+_RESTORERS = {"reg": _restore_reg, "service": _restore_service, "power": _restore_power,
+              "nvidia": lambda item: nvidia.put(item["id"], item["value"])}
 
 
 def restore_items(items: dict, log) -> int:
@@ -367,7 +420,7 @@ def restore_items(items: dict, log) -> int:
     for item in reversed(list(items.values())):
         kind = item.get("kind", "reg")
         what = (f"{item.get('path')}\\{item.get('name')}" if kind == "reg"
-                else f"{kind} {item.get('name') or item.get('previous')}")
+                else f"{kind} {item.get('name') or item.get('previous') or item.get('id')}")
         try:
             _RESTORERS[kind](item)
             log(f"OK  {what}")
@@ -482,9 +535,7 @@ def module(title: str, values, services: tuple = (), after: str = ""):
     """
     def apply(log):
         log(f"-- {title} --")
-        for name in services:
-            disable_service(name, log)
-        failed = 0
+        failed = sum(not disable_service(name, log) for name in services)
         for entry in values():
             ok, msg = set_reg(*entry)
             log(msg)
@@ -840,10 +891,11 @@ class _Program:
 
 
 def _tweak_module(spec: dict):
+    kinds = {str: winreg.REG_SZ, bytes: winreg.REG_BINARY, int: winreg.REG_DWORD}
+
     def values():
         found = spec["values"]() if callable(spec["values"]) else spec["values"] or []
-        return [(HIVE_KEYS[hive], path, name, value,
-                 winreg.REG_SZ if isinstance(value, str) else winreg.REG_DWORD)
+        return [(HIVE_KEYS[hive], path, name, value, kinds[type(value)])
                 for hive, path, name, value in found]
 
     def extra(log):
@@ -853,8 +905,14 @@ def _tweak_module(spec: dict):
     if spec["values"] is None:
         def apply(log):
             log(f"-- {spec['title']} --")
-            for name in spec["services"]:
-                disable_service(name, log)
+            if spec["nvidia"]:
+                if not nvidia.available():
+                    log("    No hay gráfica NVIDIA (skip)")
+                    return
+                set_nvidia(*spec["nvidia"])
+                log(f"OK  Panel de NVIDIA: {spec['title']}")
+            if sum(not disable_service(name, log) for name in spec["services"]):
+                raise RuntimeError("no se pudo desactivar algún servicio")
             extra(log)
         apply.values, apply.services = values, spec["services"]
     else:
@@ -868,6 +926,24 @@ def _tweak_module(spec: dict):
         apply.values, apply.services = values, spec["services"]
     if spec["applied"]:
         apply.applied = lambda: spec["applied"](_Program())
+    if spec["nvidia"]:
+        ident, wanted = spec["nvidia"]
+        apply.nvidia = spec["nvidia"]
+        apply.applied = lambda: nvidia.available() and nvidia.get(ident) == wanted
+
+    def available() -> bool:
+        """False si en este equipo no hay nada que este modulo pueda cambiar."""
+        if spec["available"]:
+            return spec["available"]()
+        if spec["nvidia"]:
+            return nvidia.available()
+        if callable(spec["values"]):
+            return bool(values())
+        if spec["services"] and not spec["values"]:
+            return any(service_exists(name) for name in spec["services"])
+        return True
+
+    apply.available = available
     return apply
 
 
@@ -877,6 +953,13 @@ for _spec in TWEAKS:
         IRREVERSIBLE.add(_spec["key"])
     if _spec["recommended"]:
         RECOMMENDED.add(_spec["key"])
+
+
+def is_available(func) -> bool:
+    try:
+        return func.available() if hasattr(func, "available") else True
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def is_applied(func) -> bool | None:
@@ -891,7 +974,10 @@ def is_applied(func) -> bool | None:
         for hive, path, name, value, *_ in values:
             if read_reg(hive, path, name)[0] != value:
                 return False
-        return all(read_reg(HKLM, fr"{SERVICES_KEY}\{s}", "Start")[0] == 4 for s in services)
+        present = [s for s in services if service_exists(s)]
+        if services and not present and not values:
+            return None
+        return all(read_reg(HKLM, fr"{SERVICES_KEY}\{s}", "Start")[0] == 4 for s in present)
     except FileNotFoundError:
         return False
     except (OSError, RuntimeError, ValueError):
@@ -911,6 +997,11 @@ def snapshot_full_system() -> dict:
     for name in sorted({s for f in funcs for s in getattr(f, "services", ())}):
         items[item_key("service", name)] = _service_item(name)
     items["power||manual"] = _power_item(None)
+    if nvidia.available():
+        for func in funcs:
+            if hasattr(func, "nvidia"):
+                ident = func.nvidia[0]
+                items[item_key("nvidia", str(ident))] = _nvidia_item(ident)
     return items
 
 

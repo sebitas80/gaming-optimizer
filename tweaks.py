@@ -17,18 +17,18 @@ CURRENT = r"Software\Microsoft\Windows\CurrentVersion"
 POLICIES = r"SOFTWARE\Policies\Microsoft"
 DX_KEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
 DX_GLOBAL = "DirectXUserGlobalSettings"
-OWN_DEVICES_SCHEME = "7d0f1a52-6b3e-4c19-9a41-6f7074000003"
 
 TWEAKS: list[dict] = []
 
 
 def tweak(key, group, title, desc, values=None, *, evidence="", services=(), run=None,
-          applied=None, after="", recommended=False, irreversible=False, manual=False):
+          applied=None, after="", recommended=False, irreversible=False, manual=False,
+          tags=(), nvidia=None, available=None):
     """manual: "Completo" no lo activa (arregla algo concreto o tarda mucho)."""
     TWEAKS.append(dict(key=key, group=group, title=title, desc=desc, values=values,
                        evidence=evidence, services=services, run=run, applied=applied,
                        after=after, recommended=recommended, irreversible=irreversible,
-                       manual=manual))
+                       manual=manual, tags=tags, nvidia=nvidia, available=available))
 
 
 def hkcu(path, **pairs):
@@ -119,22 +119,6 @@ def _powershell(script, done):
                      f"$ErrorActionPreference='Stop'; {script}"], done)
 
 
-_DEVICE_SETTINGS = (
-    ("2a737441-1930-4402-8d77-b2bebba308a3", "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"),  # USB
-    ("501a4d13-42af-4429-9fd1-a8218c268e20", "ee12f906-d277-404b-b6da-e5fa1a576df5"),  # PCIe
-    ("0012ee47-9041-4b5d-9b77-535fba8b1442", "6738e2c4-e8a5-4a42-b16a-e040e769756e"),  # disco
-)
-
-
-def _devices_always_on(core, log):
-    """Copia del plan activo sin ahorro en USB, PCIe ni disco."""
-    core.use_own_scheme(OWN_DEVICES_SCHEME, [], "Gaming Optimizer - sin ahorro en dispositivos")
-    for sub, setting in _DEVICE_SETTINGS:
-        core.run_checked(["powercfg", "-setacvalueindex", OWN_DEVICES_SCHEME, sub, setting, "0"])
-    core.run_checked(["powercfg", "-setactive", OWN_DEVICES_SCHEME])
-    log("OK  USB, PCIe y disco sin ahorro de energía (con el cargador puesto)")
-
-
 # -- rendimiento y graficos ----------------------------------------------------------
 tweak("Disable background recording", "Rendimiento", "Sin grabación en segundo plano",
       "Deja de grabar continuamente los últimos minutos. Game Bar sigue funcionando.",
@@ -157,10 +141,6 @@ tweak("Disable window animations", "Gráficos", "Sin animaciones de ventanas",
       + hkcu(fr"{CURRENT}\Explorer\Advanced", TaskbarAnimations=0), evidence="pc")
 
 # -- energia ---------------------------------------------------------------------------
-tweak("Keep USB, PCIe and disk awake", "Energía", "Sin ahorro en USB, PCIe y disco",
-      "Evita cortes de mandos y periféricos. Gasta algo más de energía.",
-      run=_devices_always_on, evidence="pc",
-      applied=lambda core: core.active_scheme() == OWN_DEVICES_SCHEME)
 tweak("Disable fast startup", "Energía", "Sin inicio rápido",
       "Cada apagado es un arranque limpio. El PC tarda un poco más en encender.",
       hklm(r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", HiberbootEnabled=0),

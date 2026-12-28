@@ -12,6 +12,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.parse
 import urllib.request
 import winreg
@@ -222,8 +223,13 @@ def _epic_game_paths() -> list[str]:
     return out
 
 
+_paths_cache: list = [0.0, []]
+
+
 def installed_game_paths() -> list[str]:
     """Rutas de los ejecutables de todos los juegos de Steam y Epic instalados."""
+    if time.monotonic() - _paths_cache[0] < 30:          # varios modulos lo piden a la vez
+        return _paths_cache[1]
     found = []
     for library in steam_libraries():
         for manifest in (library / "steamapps").glob("appmanifest_*.acf"):
@@ -236,7 +242,8 @@ def installed_game_paths() -> list[str]:
             except (OSError, AttributeError):
                 continue
             found += [p for size, p in sorted(exes, reverse=True)[:2] if size > 8_000_000]
-    return list(dict.fromkeys([*found, *_epic_game_paths()]))
+    _paths_cache[:] = [time.monotonic(), list(dict.fromkeys([*found, *_epic_game_paths()]))]
+    return _paths_cache[1]
 
 
 def installed_appids(appids) -> set[int]:

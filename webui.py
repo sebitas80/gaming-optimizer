@@ -72,8 +72,8 @@ MODULE_INFO = {
     "Delete Log Files (rutas seguras)": ("Limpieza", "Archivos .log",
         "Solo en carpetas del sistema y temporales."),
 }
-GROUPS = ["Rendimiento", "Gráficos", "Energía", "Red", "Sistema", "Comodidad",
-          "Privacidad", "Limpieza", "Mantenimiento"]
+GROUPS = ["Rendimiento", "NVIDIA", "Gráficos", "Procesador", "Energía", "Red", "Sistema",
+          "Segundo plano", "Comodidad", "Privacidad", "Limpieza", "Mantenimiento"]
 
 # Cuanto respaldo tiene cada ajuste de velocidad: "doc" lo documenta Microsoft,
 # "pc" solo ayuda en algunos equipos, "no" no tiene mediciones. Lo demas (limpieza
@@ -105,6 +105,19 @@ for _t in TWEAKS:
         EVIDENCE[_t["key"]] = _t["evidence"]
     if _t["manual"]:
         FIXES.add(_t["key"])
+# a que apunta cada modulo: "lag" menos input lag, "fps" mas FPS
+TAGS = {
+    "Enable Windows Game Mode": ("fps",),
+    "Windowed games optimizations (Win11)": ("lag",),
+    "Disable background recording": ("lag", "fps"),
+    "Disable Game Bar / Game DVR": ("fps",),
+    "Ultimate Performance power plan": ("lag", "fps"),
+    "Disable Power Throttling": ("fps",),
+    "NVIDIA Performance (Dynamic Pstate)": ("lag", "fps"),
+    "Red Gaming Pro (TCP No Delay por iface)": ("lag",),
+    "Visual Effects for Performance": ("fps",),
+    **{_t["key"]: _t["tags"] for _t in TWEAKS if _t["tags"]},
+}
 # marcar uno desmarca el otro
 CONFLICTS = {"Enable HAGS": "Disable HAGS (para GPUs antiguas)",
              "Disable HAGS (para GPUs antiguas)": "Enable HAGS"}
@@ -168,6 +181,8 @@ class Api:
                 "label": label, "group": group, "title": title, "desc": desc,
                 "recommended": label in core.RECOMMENDED,
                 "applied": core.is_applied(func) is True,
+                "available": core.is_available(func),
+                "tags": list(TAGS.get(label, ())),
                 "conflicts": CONFLICTS.get(label, ""),
                 "evidence": EVIDENCE.get(label, ""),
                 "fix": label in FIXES,

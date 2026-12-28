@@ -352,10 +352,16 @@ function viewHome() {
   ];
 }
 
+/* lo que un preset puede activar solo: sin riesgos, sin borrar y con algun respaldo */
+const targets = (m, tag) => m.tags.includes(tag) && m.available && !m.fix && !m.irreversible &&
+  m.evidence !== "no";
+
 const presets = {
   "Ninguno": () => [],
-  "Recomendado": () => state.modules.filter((m) => m.recommended),
-  "Completo": () => state.modules.filter((m) => !m.irreversible && !m.fix),
+  "Recomendado": () => state.modules.filter((m) => m.recommended && m.available),
+  "Input lag": () => state.modules.filter((m) => targets(m, "lag")),
+  "FPS": () => state.modules.filter((m) => targets(m, "fps")),
+  "Completo": () => state.modules.filter((m) => !m.irreversible && !m.fix && m.available),
 };
 
 function currentPreset() {
@@ -387,12 +393,16 @@ function viewOptimize() {
     el("div.info", null,
       el("strong", null, m.title,
         m.applied ? el("span.tag.on", null, "✓ Ya activo") : null,
+        m.available ? null : el("span.tag.pc", null, "No aplica aquí"),
+        m.tags.includes("lag") ? el("span.tag.lag", null, "Input lag") : null,
+        m.tags.includes("fps") ? el("span.tag.fps", null, "FPS") : null,
         m.recommended ? el("span.tag.rec", null, "Recomendado") : null,
         m.evidence ? el("span.tag." + m.evidence, null,
           { doc: "Documentado", pc: "Según el PC", no: "Sin pruebas" }[m.evidence]) : null,
         m.irreversible ? el("span.tag.warn", null, "Borra archivos") : null),
       el("small", null, m.desc)),
     el("input.switch", { type: "checkbox", value: m.label, checked: selected.has(m.label),
+      disabled: !m.available,
       onchange: (e) => {
         e.target.checked ? selected.add(m.label) : selected.delete(m.label);
         if (e.target.checked && m.conflicts && selected.delete(m.conflicts)) {

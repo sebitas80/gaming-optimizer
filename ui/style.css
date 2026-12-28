@@ -286,6 +286,9 @@ label.row:hover { background: rgba(255,255,255,.04); }
              background: #171a2b; font-size: 20px; font-weight: 700; }
 .tag.on { background: var(--green); color: #06210f; }
 .toolbar .search { margin-left: auto; }
+.tag.lag { border: 1px solid rgba(100,210,255,.4); color: #8fe0ff; }
+.tag.fps { border: 1px solid rgba(218,143,255,.4); color: #e3b3ff; }
+.switch:disabled { opacity: .3; cursor: default; }
 .tag.doc { background: rgba(10,132,255,.2); color: #8cc6ff; }
 .tag.pc { background: rgba(255,255,255,.1); color: var(--muted); }
 .tag.no { background: rgba(255,69,58,.14); color: #ff9d97; }
