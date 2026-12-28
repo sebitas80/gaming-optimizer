@@ -24,7 +24,7 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from games import GAMES_CATALOG, installed_exes
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 # -- rutas ---------------------------------------------------------------------
 BASE_DIR    = Path(__file__).resolve().parent
@@ -751,8 +751,50 @@ opt_disable_search_indexing = module(
     after="    La busqueda del menu inicio sera mas lenta.")
 
 
+# Etiquetas que tambien usa el diagnostico
+GAME_MODE = "Enable Windows Game Mode"
+WINDOWED = "Windowed games optimizations (Win11)"
+DX_PREFS_KEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
+DX_PREFS_NAME = "DirectXUserGlobalSettings"
+
+opt_game_mode = module(
+    "Activar Modo de juego de Windows",
+    lambda: [(HKCU, r"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1)])
+
+
+def with_setting(current: str, name: str, value: int) -> str:
+    """Cambia una entrada de una cadena "a=1;b=2;" sin tocar las demas."""
+    parts = [p for p in current.split(";") if p and p.split("=")[0] != name]
+    return ";".join([*parts, f"{name}={value}"]) + ";"
+
+
+def _windowed_values():
+    if sys.getwindowsversion().build < 22621:          # solo Windows 11 22H2 o posterior
+        return []
+    try:
+        current = read_reg(HKCU, DX_PREFS_KEY, DX_PREFS_NAME)[0]
+    except FileNotFoundError:
+        current = ""
+    merged = with_setting(current, "SwapEffectUpgradeEnable", 1)
+    return [(HKCU, DX_PREFS_KEY, DX_PREFS_NAME, merged, winreg.REG_SZ)]
+
+
+def opt_windowed_games(log):
+    log("-- Optimizaciones para juegos en ventana --")
+    values = _windowed_values()
+    if not values:
+        log("    Necesita Windows 11 22H2 o posterior (skip)")
+    for entry in values:
+        log(set_reg(*entry)[1])
+
+
+opt_windowed_games.values = _windowed_values
+
+
 # -- lista maestra -------------------------------------------------------------
 OPTIMIZATIONS: list[tuple[str, object]] = [
+    (GAME_MODE,                               opt_game_mode),
+    (WINDOWED,                                opt_windowed_games),
     ("Mostrar 'Frecuencia maxima CPU' (solo visibilidad)", opt_show_max_frequency),
     ("Games Multimedia Task (High prio)",     opt_games_multimedia),
     ("GTA V / FiveM EXE CPU priority",        opt_gtav_cpu_priority),
@@ -787,12 +829,15 @@ IRREVERSIBLE: set[str] = {
     "Delete Log Files (rutas seguras)",
 }
 
+# Solo lo que documenta Microsoft o el fabricante, o quita una carga conocida
 RECOMMENDED: set[str] = {
-    "Games Multimedia Task (High prio)",
-    "GTA V / FiveM EXE CPU priority",
+    GAME_MODE,
+    WINDOWED,
     "Disable Game Bar / Game DVR",
     "Ultimate Performance power plan",
 }
+# En un Ryzen X3D de dos CCD estos dos le quitan rendimiento
+NOT_FOR_DUAL_X3D = {"Disable Game Bar / Game DVR", "Ultimate Performance power plan"}
 
 
 def snapshot_full_system() -> dict:

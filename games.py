@@ -207,6 +207,13 @@ def steam_libraries() -> list[Path]:
     return found or [root]
 
 
+def installed_appids(appids) -> set[int]:
+    """Cuales de estos juegos de Steam estan instalados."""
+    libraries = steam_libraries()
+    return {a for a in appids if a and any(
+        (lib / "steamapps" / f"appmanifest_{a}.acf").exists() for lib in libraries)}
+
+
 def installed_exes(appid: int | None) -> list[str]:
     """Nombres de los .exe grandes de un juego de Steam instalado."""
     if not appid:

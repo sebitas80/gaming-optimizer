@@ -11,12 +11,18 @@ const ICONS = {
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
   cross: "M6 6l12 12M18 6 6 18",
   layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
+  pulse: "M3 12h4l3-8 4 16 3-8h4",
+  chart: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  download: "M12 3v12M7 10l5 5 5-5M4 20h16",
 };
 
 const VIEWS = [
   ["home", "Inicio", "home"],
   ["optimize", "Optimizar", "sliders"],
   ["games", "Juegos", "pad"],
+  ["diagnose", "Diagnóstico", "pulse"],
+  ["measure", "Medir FPS", "chart"],
+  ["apps", "Instalar", "download"],
   ["backups", "Back ups", "shield"],
 ];
 
@@ -103,6 +109,7 @@ function art(game, flags = true) {
   box.style.background = `linear-gradient(155deg, hsl(${h} 55% 34%), hsl(${(h + 55) % 360} 60% 16%))`;
   if (flags && state.session === game.name) box.append(el("span.flag.live", null, "ACTIVO"));
   else if (flags && game.new) box.append(el("span.flag", null, "NUEVO"));
+  if (flags && game.installed) box.append(el("span.flag.own", null, "INSTALADO"));
   lazy.observe(box);
   return box;
 }
@@ -110,6 +117,199 @@ function art(game, flags = true) {
 function gameCard(game) {
   return el("button.card", { type: "button", onclick: () => openGame(game), title: game.name },
     art(game), el("strong", null, game.name), el("small", null, game.category));
+}
+
+/* -- diagnostico ------------------------------------------------------------ */
+
+let diag = null;                     // ultimo diagnostico; null = hay que hacerlo
+let diagLoading = false;
+
+async function loadDiagnosis() {
+  if (diagLoading) return;
+  diagLoading = true;
+  try {
+    diag = await api().diagnose();
+  } catch (e) {
+    diag = { checks: [], ok: 0, total: 0, cpu: "", gpu: "", error: true };
+  }
+  diagLoading = false;
+  if (view === "home" || view === "diagnose") render();
+}
+
+const pending = () => (diag ? diag.checks.filter((c) => c.level === "warn").length : 0);
+
+function runAction(check) {
+  const [kind, value] = check.action;
+  if (kind === "module") confirmRun([value]);
+  else api().open_target(value);
+}
+
+function viewDiagnose() {
+  const again = button("glass-btn", "Volver a revisar", () => { diag = null; render(); }, "pulse");
+  const title = head("Diagnóstico",
+    "Problemas reales que frenan un PC. Revisar no cambia nada.", again);
+  if (!diag) {
+    loadDiagnosis();
+    again.disabled = true;
+    return [title, el("div.group.glass", null, el("p.empty", null, "Revisando tu PC…"))];
+  }
+  const share = diag.total ? Math.round((100 * diag.ok) / diag.total) : 0;
+  const ring = el("div.ring", null, el("span", null, `${diag.ok}/${diag.total}`));
+  ring.style.setProperty("--share", share);
+  const names = { ok: ["green", "check"], warn: ["orange", "cross"], info: ["blue", "shield"] };
+  return [
+    title,
+    el("div.score.glass", null, ring,
+      el("div", null,
+        el("strong", null, diag.error ? "No se pudo revisar el PC"
+          : pending() ? `${pending()} cosa${pending() > 1 ? "s" : ""} por mejorar` : "Todo en orden"),
+        el("small", null, diag.cpu), el("small", null, diag.gpu))),
+    el("div.group.glass", null, diag.checks.map((c) => el("div.row", null,
+      el("span.badge." + names[c.level][0], null, icon(names[c.level][1])),
+      el("div.info", null, el("strong", null, c.title), el("small", null, c.detail)),
+      c.action ? button("glass-btn.small", c.button, () => runAction(c)) : null))),
+  ];
+}
+
+/* -- medir FPS --------------------------------------------------------------- */
+
+let history = null, runningApps = null, measureSeconds = 60, measureExe = "";
+
+async function loadMeasure() {
+  [history, runningApps] = await Promise.all([api().measurements(), api().running_apps()]);
+  if (view === "measure") render();
+}
+
+function change(now, before) {
+  const delta = (100 * (now - before)) / before;
+  const cls = Math.abs(delta) < 3 ? "same" : delta > 0 ? "up" : "down";
+  return el("span.delta." + cls, null, (delta > 0 ? "+" : "") + delta.toFixed(1) + " %");
+}
+
+function comparison() {
+  const [now] = history;
+  const before = now && history.slice(1).find((m) => m.exe === now.exe);
+  if (!before) return null;
+  const delta = Math.abs(now.fps - before.fps) / before.fps;
+  const column = (label, key) => el("div", null, el("small", null, label),
+    el("strong", null, now[key]), change(now[key], before[key]));
+  return el("div.compare.glass", null,
+    el("h3", null, `${now.exe} · última frente a la anterior`),
+    el("div.columns", null, column("FPS medios", "fps"), column("1 % low", "low1"),
+      column("0,1 % low", "low01")),
+    el("p", null, delta < 0.03
+      ? "Menos de un 3 % de diferencia: está dentro de lo que varía una partida a otra."
+      : "Repite las dos mediciones en la misma escena antes de darlo por bueno."));
+}
+
+function viewMeasure() {
+  const title = head("Medir FPS",
+    "Mide antes y después de un ajuste, en la misma escena. Así sabes si sirvió.",
+    button("glass-btn", "Actualizar lista", () => { runningApps = null; render(); }, "search"));
+  if (!history || !runningApps) {
+    loadMeasure();
+    return [title, el("div.group.glass", null, el("p.empty", null, "Buscando programas abiertos…"))];
+  }
+  if (!runningApps.some((a) => a.exe === measureExe)) measureExe = runningApps[0]?.exe || "";
+  const select = el("select", { "aria-label": "Juego a medir",
+    onchange: (e) => (measureExe = e.target.value) },
+    runningApps.map((a) => el("option", { value: a.exe, selected: a.exe === measureExe },
+      `${a.title.slice(0, 60)}  (${a.exe})`)));
+  const seconds = el("div.segmented", null, [30, 60, 120].map((s) =>
+    el("button" + (s === measureSeconds ? ".active" : ""), { type: "button", onclick: (e) => {
+      measureSeconds = s;
+      for (const b of seconds.children) b.classList.toggle("active", b === e.currentTarget);
+    } }, `${s} s`)));
+  const start = button("primary", "Medir", () =>
+    job(() => api().measure(measureExe, measureSeconds, 10)), "chart");
+  start.disabled = !measureExe;
+
+  return [
+    title,
+    el("div.measure.glass", null, select, seconds, start,
+      el("p", null, "Tienes 10 segundos para volver al juego. Usa PresentMon de Intel " +
+        "(se descarga la primera vez); no toca el juego.")),
+    comparison(),
+    el("h2.section", null, "Historial"),
+    el("div.group.glass", null, history.length ? history.map((m) => el("div.row", null,
+      el("span.badge.blue", null, icon("chart")),
+      el("div.info", null, el("strong", null, m.exe),
+        el("small", null, `${m.date}  ·  ${m.profile ? "perfil " + m.profile : "sin perfil"}`)),
+      el("div.figures", null, el("strong", null, `${m.fps} FPS`),
+        el("small", null, `1 % low ${m.low1}`)),
+      button("danger.small", "Borrar", async () => {
+        await api().delete_measurement(m.id);
+        history = null;
+        render();
+      }))) : el("p.empty", null, "Todavía no hay mediciones.")),
+  ];
+}
+
+/* -- instalar ---------------------------------------------------------------- */
+
+let catalog = null;
+
+function viewApps() {
+  const title = head("Instalar", "Launchers y utilidades con un clic, desde los paquetes oficiales (winget).",
+    ["nvidia", "amd", "intel"].map((key) => button("glass-btn.small",
+      "Drivers " + { nvidia: "NVIDIA", amd: "AMD", intel: "Intel" }[key], () => api().open_target(key))));
+  if (!catalog) {
+    api().apps().then((data) => { catalog = data; if (view === "apps") render(); });
+    return [title];
+  }
+  const groups = [...new Set(catalog.apps.map((a) => a.group))];
+  return [
+    title,
+    catalog.winget ? null : el("div.group.glass", null, el("p.empty", null,
+      "Falta winget. Instala «Instalador de aplicación» desde Microsoft Store.")),
+    groups.map((group) => [
+      el("h2.section", null, group),
+      el("div.group.glass", null, catalog.apps.filter((a) => a.group === group).map((a) => {
+        const install = button("glass-btn.small", "Instalar", () =>
+          ask(`¿Instalar ${a.name}?`, "Se descarga el paquete oficial con winget y se " +
+            "aceptan sus condiciones de uso.", "Instalar", () => job(() => api().install_app(a.id))),
+          "download");
+        install.disabled = !catalog.winget;
+        return el("div.row", null,
+          el("div.info", null, el("strong", null, a.name), el("small", null, a.desc)), install);
+      })),
+    ]),
+  ];
+}
+
+/* -- medidores en vivo -------------------------------------------------------- */
+
+let meterBusy = false;
+
+function meters() {
+  const meter = (id, label) => el("div.meter.glass", { id: "m-" + id },
+    el("small", null, label), el("strong", null, "–"), el("div.bar", null, el("i")),
+    el("span", null, "\u00a0"));
+  return el("div.meters", null, meter("cpu", "Procesador"), meter("ram", "Memoria"),
+    meter("gpu", "Gráfica"), meter("disk", "Disco del sistema"));
+}
+
+function setMeter(id, percent, text, extra = "\u00a0") {
+  const box = $("#m-" + id);
+  if (!box) return;
+  box.querySelector("strong").textContent = text;
+  box.querySelector("i").style.width = (percent ?? 0) + "%";
+  box.querySelector("span").textContent = extra;
+}
+
+async function tick() {
+  if (view !== "home" || document.hidden || meterBusy || !api().live) return;
+  meterBusy = true;
+  try {
+    const now = await api().live();
+    setMeter("cpu", now.cpu, now.cpu === null ? "–" : now.cpu + " %");
+    setMeter("ram", now.ram, now.ram + " %", now.ram_gb + " GB en uso");
+    setMeter("gpu", now.gpu?.load, now.gpu ? now.gpu.load + " %" : "–",
+      now.gpu ? now.gpu.temp + " °C" : "Solo NVIDIA");
+    setMeter("disk", now.disk, now.disk + " %", "ocupado");
+  } finally {
+    meterBusy = false;
+  }
 }
 
 /* -- vistas ------------------------------------------------------------------ */
@@ -122,6 +322,7 @@ function viewHome() {
     el("div.stat.glass", null, el("span.badge." + color, null, icon(ico)),
       el("div", null, el("strong", null, title), el("small", null, text)));
 
+  if (!diag) loadDiagnosis();
   return [
     el("section.hero.glass", null,
       el("div", null,
@@ -133,13 +334,17 @@ function viewHome() {
             () => confirmRun(recommended.map((m) => m.label)), "bolt"),
           button("glass-btn.big", "Elegir juego", () => go("games"), "pad"))),
       el("div.orb", null, icon("bolt"))),
+    meters(),
     el("div.stats", null,
       state.session
         ? stat("green", "pad", state.session, "Perfil de juego activo")
         : stat("blue", "pad", "Sin perfil activo", `${state.games.length} juegos disponibles`),
       stat("orange", "shield", count ? `${count} back up${count > 1 ? "s" : ""}` : "Sin back ups",
         count ? `Último: ${state.backups[0].created.slice(0, 10)}` : "Se crean solos al optimizar"),
-      stat("blue", "layers", `${state.modules.length} módulos`, "Activa solo lo que quieras")),
+      el("button.statlink", { type: "button", onclick: () => go("diagnose") },
+        stat(pending() ? "orange" : "green", "pulse",
+          !diag ? "Revisando…" : pending() ? `${pending()} por mejorar` : "Todo en orden",
+          "Diagnóstico del PC"))),
     el("h2.section", null, "Novedades",
       el("button", { type: "button", onclick: () => go("games") }, "Ver todos")),
     el("div.shelf", null, fresh.map(gameCard)),
@@ -149,7 +354,7 @@ function viewHome() {
 const presets = {
   "Ninguno": () => [],
   "Recomendado": () => state.modules.filter((m) => m.recommended),
-  "Completo": () => state.modules.filter((m) => !m.irreversible),
+  "Completo": () => state.modules.filter((m) => !m.irreversible && !m.fix),
 };
 
 function currentPreset() {
@@ -181,6 +386,8 @@ function viewOptimize() {
     el("div.info", null,
       el("strong", null, m.title,
         m.recommended ? el("span.tag.rec", null, "Recomendado") : null,
+        m.evidence ? el("span.tag." + m.evidence, null,
+          { doc: "Documentado", pc: "Según el PC", no: "Sin pruebas" }[m.evidence]) : null,
         m.irreversible ? el("span.tag.warn", null, "Borra archivos") : null),
       el("small", null, m.desc)),
     el("input.switch", { type: "checkbox", value: m.label, checked: selected.has(m.label),
@@ -215,13 +422,16 @@ function viewOptimize() {
 }
 
 function viewGames() {
-  const categories = ["Todos", "Nuevos", ...new Set(state.games.map((g) => g.category))];
+  const categories = ["Todos",
+    ...(state.games.some((g) => g.installed) ? ["Instalados"] : []),
+    "Nuevos", ...new Set(state.games.map((g) => g.category))];
   const grid = el("div.games");
 
   function refresh() {
     const text = query.trim().toLowerCase();
     const found = state.games.filter((g) =>
-      (filter === "Todos" || (filter === "Nuevos" ? g.new : g.category === filter)) &&
+      (filter === "Todos" || (filter === "Nuevos" ? g.new
+        : filter === "Instalados" ? g.installed : g.category === filter)) &&
       g.name.toLowerCase().includes(text));
     grid.replaceChildren(...(found.length ? found.map(gameCard)
       : [el("p.empty", null, "No hay juegos con ese nombre.")]));
@@ -280,7 +490,8 @@ function viewBackups() {
 }
 
 const gameName = (id) => (state.games.find((g) => g.id === id) || { name: id }).name;
-const builders = { home: viewHome, optimize: viewOptimize, games: viewGames, backups: viewBackups };
+const builders = { home: viewHome, optimize: viewOptimize, games: viewGames, backups: viewBackups,
+  diagnose: viewDiagnose, measure: viewMeasure, apps: viewApps };
 
 function render() {
   $("#version").textContent = "Versión " + state.version;
@@ -293,6 +504,7 @@ function render() {
   main.dataset.view = view;
   main.replaceChildren(el("div.view", null, builders[view]()));
   main.scrollTop = scroll;
+  tick();
 }
 
 function go(name) { view = name; render(); }
@@ -425,6 +637,7 @@ async function job(start) {
       foot.append(button("primary", "Listo", closeSheet));
       sheetLocked = false;
       state = await api().state();
+      diag = history = null;          // pueden haber cambiado
       render();
       return;
     }
@@ -448,6 +661,7 @@ async function start() {
     if (e.key === "Escape" && !sheetLocked) closeSheet();
   });
   await reload();
+  setInterval(tick, 2000);
 }
 
 window.addEventListener("pywebviewready", start);

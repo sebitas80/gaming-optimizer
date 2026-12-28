@@ -5,20 +5,29 @@ de WebView2, y `Api` es lo unico que esa interfaz puede pedirle a Python.
 from __future__ import annotations
 
 import ctypes
+import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
-from games import cover_data_uri
+import apps
+import benchmark
+import diagnostics
+from games import cover_data_uri, installed_appids
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 TITLE = "Gaming Optimizer"
 
 # modulo -> (grupo, titulo, descripcion). Las claves son las que guardan las configs.
 MODULE_INFO = {
+    "Enable Windows Game Mode": ("Rendimiento", "Modo de juego de Windows",
+        "Prioriza el juego y evita que Windows Update interrumpa."),
+    "Windowed games optimizations (Win11)": ("Gráficos", "Juegos en ventana optimizados",
+        "Menos latencia en DirectX 10 y 11 en ventana o sin bordes (Windows 11)."),
     "Games Multimedia Task (High prio)": ("Rendimiento", "Prioridad multimedia para juegos",
-        "Windows reparte CPU y GPU dando preferencia a la tarea Games."),
+        "Microsoft documenta que parte de estos valores no se usa."),
     "GTA V / FiveM EXE CPU priority": ("Rendimiento", "GTA V y FiveM en prioridad alta",
         "Sus procesos arrancan con prioridad de CPU alta."),
     "Ultimate Performance power plan": ("Rendimiento", "Plan de máximo rendimiento",
@@ -64,6 +73,40 @@ MODULE_INFO = {
 }
 GROUPS = ["Rendimiento", "Gráficos", "Red", "Sistema", "Limpieza"]
 
+# Cuanto respaldo tiene cada ajuste de velocidad: "doc" lo documenta Microsoft,
+# "pc" solo ayuda en algunos equipos, "no" no tiene mediciones. Lo demas (limpieza
+# y visibilidad) no promete velocidad y no lleva etiqueta.
+EVIDENCE = {
+    "Enable Windows Game Mode": "doc",
+    "Windowed games optimizations (Win11)": "doc",
+    "Ultimate Performance power plan": "pc",
+    "GTA V / FiveM EXE CPU priority": "pc",
+    "Disable Power Throttling": "pc",
+    "NVIDIA Performance (Dynamic Pstate)": "pc",
+    "Disable HAGS (para GPUs antiguas)": "pc",
+    "Disable Multi-Plane Overlay (MPO)": "pc",
+    "Visual Effects for Performance": "pc",
+    "Disable Game Bar / Game DVR": "pc",
+    "Disable Windows Notifications": "pc",
+    "Disable Windows Search Indexing": "pc",
+    "Games Multimedia Task (High prio)": "no",
+    "Full Multimedia Profile (all tasks)": "no",
+    "Red Gaming Pro (TCP No Delay por iface)": "no",
+    "Disable SysMain / Superfetch (SSD)": "no",
+}
+# Arreglos para un problema concreto: "Completo" no los activa
+FIXES = {"Disable HAGS (para GPUs antiguas)", "Disable Multi-Plane Overlay (MPO)"}
+
+# lo unico que la interfaz puede pedir que se abra
+TARGETS = {
+    "display": "ms-settings:display-advanced",
+    "graphics": "ms-settings:display-advancedgraphics",
+    "power": "ms-settings:powersleep",
+    "storage": "ms-settings:storagesense",
+    "startup": "ms-settings:startupapps",
+    **diagnostics.DRIVER_URLS,
+}
+
 
 def profile_summary(game: dict) -> list[dict]:
     """Lo que hace un perfil, en palabras. `reboot` = actua tras reiniciar."""
@@ -105,17 +148,25 @@ class Api:
     def state(self) -> dict:
         core = self._core
         labels = [label for label, _ in core.OPTIMIZATIONS]
+        recommended = set(core.RECOMMENDED)
+        if diagnostics.is_dual_x3d():
+            recommended -= core.NOT_FOR_DUAL_X3D
+        installed = self._safe(
+            lambda: installed_appids(g["steam"] for g in core.GAMES_CATALOG), set())
         modules = []
         for label in labels:
             group, title, desc = MODULE_INFO.get(label, ("Sistema", label, ""))
             modules.append({
                 "label": label, "group": group, "title": title, "desc": desc,
-                "recommended": label in core.RECOMMENDED,
+                "recommended": label in recommended,
+                "evidence": EVIDENCE.get(label, ""),
+                "fix": label in FIXES,
                 "irreversible": label in core.IRREVERSIBLE,
             })
         games = [{
             "id": g["id"], "name": g["name"], "category": g["category"], "new": g["new"],
             "reboot": core.needs_reboot(g), "tweaks": profile_summary(g),
+            "installed": g["steam"] in installed,
         } for g in core.GAMES_CATALOG]
         return {
             "version": core.VERSION,
@@ -162,6 +213,34 @@ class Api:
     def poll(self, since: int = 0) -> dict:
         with self._lock:
             return {**self._job, "lines": self._lines[since:], "total": len(self._lines)}
+
+    def diagnose(self) -> dict:
+        return diagnostics.run(self._core)
+
+    def live(self) -> dict:
+        return diagnostics.live()
+
+    def open_target(self, key: str) -> bool:
+        if key not in TARGETS:
+            return False
+        os.startfile(TARGETS[key])
+        return True
+
+    def apps(self) -> dict:
+        return {"winget": bool(apps.winget()), "apps": [
+            {"id": i, "name": n, "group": g, "desc": d} for i, n, g, d in apps.APPS]}
+
+    def running_apps(self) -> list[dict]:
+        core = self._core
+        known = {e.lower() for g in core.GAMES_CATALOG for e in g["exes"]}
+        return benchmark.running_apps(known)
+
+    def measurements(self) -> list[dict]:
+        return list(reversed(benchmark.history()))
+
+    def delete_measurement(self, entry_id: str) -> bool:
+        benchmark.delete(str(entry_id))
+        return True
 
     # -- trabajos -----------------------------------------------------------------
     def _log(self, line: str):
@@ -255,6 +334,37 @@ class Api:
         core = self._core
         return self._run("Revirtiendo", [(core.revert_game_session_now, "Sesión de juego")],
                          "", "Sesión revertida.")
+
+    def install_app(self, app_id: str) -> bool:
+        name = next((a[1] for a in apps.APPS if a[0] == app_id), None)
+        if not name:
+            return False
+
+        def work():
+            self._log(f"-- Instalando {name} --")
+            if apps.install(app_id, self._log):
+                return True, f"{name} está instalado."
+            return False, f"No se pudo instalar {name}. Revisa el registro."
+
+        return self._start(f"Instalando {name}", work)
+
+    def measure(self, exe: str, seconds: int = 60, delay: int = 10) -> bool:
+        seconds = min(max(int(seconds), 10), 300)
+        delay = min(max(int(delay), 0), 60)
+
+        def work():
+            benchmark.download(self._log)
+            for left in range(delay, 0, -1):
+                self._status(f"Vuelve al juego… empieza en {left} s")
+                time.sleep(1)
+            self._status(f"Midiendo {seconds} s. Juega con normalidad.")
+            self._log(f"-- Midiendo {exe} --")
+            result = benchmark.capture(exe, seconds, self._log)
+            benchmark.save(exe, self._core.get_active_game_name(), result)
+            self._log(f"OK  {result['frames']} fotogramas")
+            return True, f"{result['fps']} FPS de media · 1 % low {result['low1']}"
+
+        return self._start("Midiendo FPS", work)
 
     # -- archivos -----------------------------------------------------------------
     def delete_backup(self, number: int) -> bool:

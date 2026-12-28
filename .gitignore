@@ -3,3 +3,5 @@ configs guardadas/
 __pycache__/
 *.pyc
 covers/
+herramientas/
+mediciones.json
