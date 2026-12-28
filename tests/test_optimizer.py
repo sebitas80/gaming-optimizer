@@ -13,6 +13,7 @@ import tempfile
 import time
 import types
 import unittest
+import unittest.mock
 import xml.dom.minidom
 from pathlib import Path
 
@@ -83,6 +84,7 @@ import webui      # noqa: E402
 import apps       # noqa: E402
 import benchmark  # noqa: E402
 import diagnostics  # noqa: E402
+import tweaks     # noqa: E402
 
 BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
 REAL_CLEAR_FOLDER = opt.clear_folder
@@ -160,6 +162,7 @@ class Base(unittest.TestCase):
         REG.put("HKLM", opt.SERVICES_KEY + r"\SysMain", "Start", 2)
         REG.put("HKLM", opt.SERVICES_KEY + r"\WSearch", "Start", 2)
         REG.put("HKLM", opt.SERVICES_KEY + r"\WSearch", "DelayedAutostart", 1)
+        REG.put("HKLM", opt.SERVICES_KEY + r"\DiagTrack", "Start", 2)
         self.logs = []
 
     def state(self):
@@ -344,17 +347,64 @@ class Recommendations(Base):
         opt.restore_items(opt.original_items(), lambda _: None)
         self.assertEqual({k: v for k, v in REG.values().items() if k in before}, before)
 
-    def test_recommended_avoids_tweaks_that_hurt_dual_x3d(self):
-        self.assertTrue(diagnostics.is_dual_x3d("AMD Ryzen 9 7950X3D 16-Core Processor"))
-        self.assertFalse(diagnostics.is_dual_x3d("AMD Ryzen 7 9800X3D 8-Core Processor"))
-        original = diagnostics.is_dual_x3d
-        diagnostics.is_dual_x3d = lambda *_: True
-        self.addCleanup(setattr, diagnostics, "is_dual_x3d", original)
-        chosen = {m["label"] for m in webui.Api(opt).state()["modules"] if m["recommended"]}
-        self.assertEqual(chosen, opt.RECOMMENDED - opt.NOT_FOR_DUAL_X3D)
+    def test_recommended_is_only_the_safe_documented_set(self):
+        self.assertEqual(opt.RECOMMENDED, {
+            opt.GAME_MODE, opt.WINDOWED, "Disable background recording",
+            "High performance GPU for games"})
+        self.assertEqual({webui.EVIDENCE[l] for l in opt.RECOMMENDED}, {"doc"})
 
     def test_recommended_has_nothing_without_evidence(self):
         self.assertFalse([l for l in opt.RECOMMENDED if webui.EVIDENCE.get(l) == "no"])
+
+
+class NewTweaks(Base):
+    def setUp(self):
+        super().setUp()
+        nic = tweaks.NET_CLASS + r"\0001"
+        REG.put("HKLM", nic, "*EEE", "1", REG.REG_SZ)
+        original = tweaks.installed_game_paths
+        tweaks.installed_game_paths = lambda: [r"D:\juego\game.exe"]
+        self.addCleanup(setattr, tweaks, "installed_game_paths", original)
+
+    def test_every_setting_applies_is_detected_and_is_undone(self):
+        functions = dict(opt.OPTIMIZATIONS)
+        for spec in tweaks.TWEAKS:
+            if spec["values"] is None:
+                continue
+            with self.subTest(spec["key"]):
+                func, before = functions[spec["key"]], REG.values()
+                self.assertTrue(func.values(), "no cambia nada")
+                self.assertIsNot(opt.is_applied(func), True)
+                errors = opt.run_tasks([(func, spec["key"])], spec["key"], lambda _: None)
+                self.assertEqual(errors, 0)
+                self.assertTrue(opt.is_applied(func))
+                backup = opt.read_json(opt.numbered_backups()[-1])
+                self.assertEqual(opt.restore_items(opt.payload_items(backup), lambda _: None), 0)
+                self.assertEqual({k: v for k, v in REG.values().items() if k in before}, before)
+
+    def test_power_module_is_undone(self):
+        func, before = dict(opt.OPTIMIZATIONS)["Keep USB, PCIe and disk awake"], opt.active_scheme()
+        self.assertEqual(opt.run_tasks([(func, "x")], "x", lambda _: None), 0)
+        self.assertTrue(opt.is_applied(func))
+        opt.restore_items(opt.original_items(), lambda _: None)
+        self.assertEqual(opt.active_scheme(), before)
+        self.assertNotIn(tweaks.OWN_DEVICES_SCHEME, self.sys.schemes)
+
+    def test_cleanups_only_empty_their_own_folders(self):
+        emptied = []
+        original, opt.clear_folder = opt.clear_folder, lambda f, *a: emptied.append(f) or (1, 0)
+        self.addCleanup(setattr, opt, "clear_folder", original)
+        root = Path(self.tmp.name)
+        (root / "D3DSCache").mkdir()
+        with unittest.mock.patch.dict(os.environ, {"LOCALAPPDATA": str(root)}):
+            dict(opt.OPTIMIZATIONS)["Clear shader caches"](lambda _: None)
+        self.assertEqual(emptied, [str(root / "D3DSCache")])
+
+    def test_a_failed_write_is_reported_as_an_error(self):
+        original, opt.set_reg = opt.set_reg, lambda *a, **k: (False, "ERR")
+        self.addCleanup(setattr, opt, "set_reg", original)
+        func = dict(opt.OPTIMIZATIONS)["Disable Widgets"]
+        self.assertEqual(opt.run_tasks([(func, "x")], "x", lambda _: None), 1)
 
 
 class Diagnosis(unittest.TestCase):
