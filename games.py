@@ -119,8 +119,11 @@ GAMES_CATALOG: list[dict] = [
           "hags pstates memory", steam=1551360),
     _game("f1", "F1 23 / 24 / 25", RACING, ["F1_25.exe", "F1_24.exe", "F1_23.exe"],
           "hags pstates memory workers nagle usb cpperf", steam=3059520),
-    _game("ac", "Assetto Corsa / ACC", RACING,
-          ["acs.exe", "acc.exe", "AssettoCorsaCompetizione.exe"],
+    _game("ac1", "Assetto Corsa", RACING, ["acs.exe", "acs_x86.exe"],
+          "hags pstates memory workers nagle mouse usb cpperf", steam=244210, cache=_AMD_GL),
+    # "ac" sigue siendo Competizione: su portada ya descargada y el historial usan ese id
+    _game("ac", "Assetto Corsa Competizione", RACING,
+          ["acc.exe", "AssettoCorsaCompetizione.exe"],
           "hags pstates memory workers nagle mouse usb cpperf", steam=805550, cache=_AMD_GL),
     _game("acevo", "Assetto Corsa EVO", RACING, ["AssettoCorsaEVO.exe"],
           "hags pstates memory usb cpperf", steam=3058630),
