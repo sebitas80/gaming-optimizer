@@ -123,7 +123,7 @@ GAMES_CATALOG: list[dict] = [
           "hags pstates memory workers nagle mouse usb cpperf", steam=244210, cache=_AMD_GL),
     # "ac" sigue siendo Competizione: su portada ya descargada y el historial usan ese id
     _game("ac", "Assetto Corsa Competizione", RACING,
-          ["acc.exe", "AssettoCorsaCompetizione.exe"],
+          ["AC2-Win64-Shipping.exe", "acc.exe", "AssettoCorsaCompetizione.exe"],
           "hags pstates memory workers nagle mouse usb cpperf", steam=805550, cache=_AMD_GL),
     _game("acevo", "Assetto Corsa EVO", RACING, ["AssettoCorsaEVO.exe"],
           "hags pstates memory usb cpperf", steam=3058630),
